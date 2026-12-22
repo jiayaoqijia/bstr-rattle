@@ -1,0 +1,137 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Decoding UTF-8 from bytes that may not be UTF-8. This follows `src/utf8.rs` of the crate. The crate runs an
+//! automaton; here each character is decoded by Rattle's library, whose contract says what it found.
+
+use std::str::{first_char, from_utf8, Utf8Error};
+use std::string::String;
+use std::vec::Vec;
+
+/// The first character and the number of bytes that encode it. If the bytes don't start with a character, `None`
+/// and the length of the fault, which is at least 1. Empty bytes give `(None, 0)`.
+pub fn decode_utf8(bytes: &[u8]) -> (Option<char>, usize)
+    ensures { specs.Decodes bytes.now result.0 result.1 }
+    ensures fits { (result.1 ≤ length bytes.now) × (0 < length bytes.now → 1 ≤ result.1) }
+{
+    if bytes.len() == 0 {
+        return (None, 0);
+    }
+    match first_char(bytes) {
+        Ok(c) => (Some(c), c.len_utf8()),
+        Err(wrong) => (None, if wrong == 0 { 1 } else { wrong }),
+    }
+}
+
+/// Whether a byte begins a character, or can be in none.
+fn is_leading_or_invalid(b: u8) -> bool
+    ensures { result ≡ not (eqb (b / 64) 2) }
+{
+    (b >> 6) != 2
+}
+
+/// Where the last character would start: the last byte, within four of the end, that is not a continuation byte.
+fn last_start(bytes: &[u8]) -> usize
+    requires { 0 < length bytes.now }
+    ensures { specs.IsLastStart bytes.now result }
+{
+    let len = bytes.len();
+    let limit = if len >= 4 { len - 4 } else { 0 };
+    let mut start = len - 1;
+    while start > limit && !is_leading_or_invalid(bytes[start]) {
+        start -= 1;
+    }
+    start
+}
+
+/// The last character and the number of bytes that encode it, or `None` and from one to three bytes to drop.
+pub fn decode_last_utf8(bytes: &[u8]) -> (Option<char>, usize)
+    ensures { specs.DecodesLast bytes.now result.0 result.1 }
+{
+    let len = bytes.len();
+    if len == 0 {
+        return (None, 0);
+    }
+    let start = last_start(bytes);
+    let (found, size) = decode_utf8(&bytes[start..]);
+    if start + size != len {
+        return (None, 1);
+    }
+    match found {
+        Some(c) => (Some(c), size),
+        None => {
+            if size <= 3 {
+                (None, size)
+            } else {
+                (None, 1)
+            }
+        }
+    }
+}
+
+/// Whether the bytes are UTF-8.
+pub fn is_utf8(bytes: &[u8]) -> bool
+    ensures yes { result ≡ true → specs.utf8.IsUtf8 bytes.now }
+    ensures no { result ≡ false → ¬ (specs.utf8.IsUtf8 bytes.now) }
+{
+    match from_utf8(bytes) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+/// The bytes as text if they are UTF-8, or else where the fault is.
+pub fn to_str(bytes: &[u8]) -> Result<&str, Utf8Error>
+    ensures {
+        elim result [
+          | Ok text ↦ specs.utf8.IsUtf8 bytes.now × (text.now ≡ bytes.now)
+          | Err _ ↦ ¬ (specs.utf8.IsUtf8 bytes.now)
+        ]
+    }
+    ensures locates {
+        elim result [
+          | Ok _ ↦ ⊤
+          | Err error ↦ specs.utf8_error.IsError bytes.now error.valid_up_to error.error_len
+        ]
+    }
+{
+    from_utf8(bytes)
+}
+
+/// The character, or U+FFFD.
+fn lossy(found: Option<char>) -> char
+    ensures { result ≡ specs.lossy_char found }
+{
+    match found {
+        Some(c) => c,
+        None => '\u{FFFD}',
+    }
+}
+
+/// The characters, with U+FFFD for each fault.
+pub fn chars(bytes: &[u8]) -> Vec<char>
+    ensures { specs.Lossy bytes.now result }
+{
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let (found, len) = decode_utf8(&bytes[at..]);
+        out.push(lossy(found));
+        at += len;
+    }
+    out
+}
+
+/// The bytes as text, with U+FFFD for each fault.
+pub fn to_str_lossy(bytes: &[u8]) -> String
+    ensures { (characters : List ℕ) × specs.Lossy bytes.now characters × (result ≡ specs.utf8.encode_all characters) }
+{
+    let mut out = String::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let (found, len) = decode_utf8(&bytes[at..]);
+        out.push(lossy(found));
+        at += len;
+    }
+    out
+}

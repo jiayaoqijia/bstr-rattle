@@ -1,0 +1,52 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Removing whitespace, as the Unicode property White_Space has it, from the ends of bytes. A fault in the UTF-8
+//! stops it.
+
+/// The bytes without the whitespace characters at their start.
+pub fn trim_start(bytes: &[u8]) -> &[u8]
+    ensures { specs.pattern.TrimsStart specs.char.is_whitespace bytes.now result.now }
+{
+    let mut rest = bytes;
+    for _round in 0..bytes.len() {
+        let (found, len) = crate::utf8::decode_utf8(rest);
+        match found {
+            Some(c) => {
+                if !c.is_whitespace() {
+                    return rest;
+                }
+                rest = &rest[len..];
+            }
+            None => return rest,
+        }
+    }
+    rest
+}
+
+/// The bytes without the whitespace characters at their end.
+pub fn trim_end(bytes: &[u8]) -> &[u8]
+    ensures { specs.pattern.TrimsEnd specs.char.is_whitespace bytes.now result.now }
+{
+    let mut rest = bytes;
+    for _round in 0..bytes.len() {
+        let (found, len) = crate::utf8::decode_last_utf8(rest);
+        match found {
+            Some(c) => {
+                if !c.is_whitespace() {
+                    return rest;
+                }
+                rest = &rest[..rest.len() - len];
+            }
+            None => return rest,
+        }
+    }
+    rest
+}
+
+/// The bytes without whitespace at either end.
+pub fn trim(bytes: &[u8]) -> &[u8]
+    ensures { specs.pattern.Trims specs.char.is_whitespace bytes.now result.now }
+{
+    trim_end(trim_start(bytes))
+}

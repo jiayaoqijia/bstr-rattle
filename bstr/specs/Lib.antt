@@ -1,0 +1,11 @@
+-- Copyright 2026 The bstr-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub mod Bytes
+pub from Bytes use Fits, IsLastStart, is_cont, max1, Decodes, DecodesLast, IsBad, Lossy, ascii_lower, ascii_upper, cut, ends_with, finds, is_ascii,
+    line_after, lines_with, texts, lossy_char, lower_byte, map_lines, without_terminator, replace, replacen, upper_byte
+pub from Rattle.memchr.specs use find, first, is, last, rfind, starts_with
+pub use Rattle.core.specs.Text.Utf8 as utf8
+pub use Rattle.core.specs.Text.Utf8Error as utf8_error
+pub use Rattle.core.specs.Text.Str.Pattern as pattern
+pub use Rattle.core.specs.Text.Char as char

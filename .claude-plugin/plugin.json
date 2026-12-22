@@ -1,0 +1,12 @@
+{
+  "name": "bstr-rattle",
+  "version": "0.1.0",
+  "description": "Use bstr-rattle, proved byte strings for Rattle: UTF-8 decoding that never fails, lossy conversion, search, split, lines and trim over bytes that may not be valid UTF-8, each with a proof of what it gives.",
+  "author": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/jiayaoqijia/bstr-rattle",
+  "repository": "https://github.com/jiayaoqijia/bstr-rattle"
+}

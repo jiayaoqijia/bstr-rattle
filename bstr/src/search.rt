@@ -1,0 +1,91 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Searching bytes, with `memchr` as the crate does.
+
+use std::vec::Vec;
+
+/// The first place of the needle in the bytes. An empty needle is at 0.
+pub fn find(haystack: &[u8], needle: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.find needle.now haystack.now }
+{
+    memchr::memmem::find(haystack, needle)
+}
+
+/// The last place of the needle. An empty needle is at the end.
+pub fn rfind(haystack: &[u8], needle: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.rfind needle.now haystack.now }
+{
+    memchr::memmem::rfind(haystack, needle)
+}
+
+pub fn find_byte(haystack: &[u8], byte: u8) -> Option<usize>
+    ensures { result ≡ specs.first (specs.is byte) haystack.now }
+{
+    memchr::memchr(byte, haystack)
+}
+
+pub fn rfind_byte(haystack: &[u8], byte: u8) -> Option<usize>
+    ensures { result ≡ specs.last (specs.is byte) haystack.now }
+{
+    memchr::memrchr(byte, haystack)
+}
+
+/// The first place of the character's UTF-8 encoding.
+pub fn find_char(haystack: &[u8], c: char) -> Option<usize>
+    ensures { result ≡ specs.find (specs.utf8.encode c) haystack.now }
+{
+    let mut buffer = [0u8; 4];
+    let text = c.encode_utf8(&mut buffer);
+    memchr::memmem::find(haystack, text.as_bytes())
+}
+
+pub fn contains_str(haystack: &[u8], needle: &[u8]) -> bool
+    ensures { result ≡ true ↔ ((i : ℕ) × (specs.find needle.now haystack.now ≡ Some i)) }
+{
+    match memchr::memmem::find(haystack, needle) {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+pub fn starts_with_str(haystack: &[u8], prefix: &[u8]) -> bool
+    ensures { result ≡ specs.starts_with prefix.now haystack.now }
+{
+    if prefix.len() > haystack.len() {
+        return false;
+    }
+    memchr::memmem::is_at(haystack, 0, prefix)
+}
+
+pub fn ends_with_str(haystack: &[u8], suffix: &[u8]) -> bool
+    ensures { result ≡ specs.ends_with suffix.now haystack.now }
+{
+    if suffix.len() > haystack.len() {
+        return false;
+    }
+    memchr::memmem::is_at(haystack, haystack.len() - suffix.len(), suffix)
+}
+
+/// The places of the needle, left to right and without overlap. After a match the search goes on at its end, or one
+/// byte on for an empty needle, which is at every place.
+pub fn find_iter(haystack: &[u8], needle: &[u8]) -> Vec<usize>
+    ensures { result ≡ specs.finds (length haystack.now + 1) needle.now haystack.now 0 }
+{
+    let mut out = Vec::new();
+    let mut at = 0;
+    let step = if needle.len() == 0 { 1 } else { needle.len() };
+    for _round in 0..haystack.len() + 1 {
+        if at > haystack.len() {
+            return out;
+        }
+        match memchr::memmem::find(&haystack[at..], needle) {
+            Some(p) => {
+                out.push(at + p);
+                at = at + p + step;
+            }
+            None => return out,
+        }
+    }
+    out
+}

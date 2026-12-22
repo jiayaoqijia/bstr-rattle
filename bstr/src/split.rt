@@ -1,0 +1,173 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Cutting bytes at a separator, at line ends, and replacing a needle.
+
+use std::vec::Vec;
+
+/// The pieces between the places of the separator, as `find_iter` gives them. There is always one more piece than
+/// places, so an empty text gives one empty piece, and an empty separator a piece for each byte, with an empty one at
+/// each end.
+pub fn split_str<'a>(haystack: &'a [u8], sep: &[u8]) -> Vec<&'a [u8]>
+    ensures { specs.texts result ≡ specs.cut sep.now haystack.now 0 (specs.finds (length haystack.now + 1) sep.now haystack.now 0) }
+{
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut at = 0;
+    let step = if sep.len() == 0 { 1 } else { sep.len() };
+    for _round in 0..haystack.len() + 1 {
+        if at > haystack.len() {
+            out.push(&haystack[from..]);
+            return out;
+        }
+        match memchr::memmem::find(&haystack[at..], sep) {
+            Some(p) => {
+                out.push(&haystack[from..at + p]);
+                from = at + p + sep.len();
+                at = at + p + step;
+            }
+            None => {
+                out.push(&haystack[from..]);
+                return out;
+            }
+        }
+    }
+    out.push(&haystack[from..]);
+    out
+}
+
+/// The bytes before the first separator and after it.
+pub fn split_once_str<'a>(haystack: &'a [u8], sep: &[u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures {
+        elim (specs.find sep.now haystack.now) [
+          | None ↦ result ≡ None
+          | Some p ↦ (pair : _) × (result ≡ Some pair)
+              × (pair.0.now ≡ take p haystack.now) × (pair.1.now ≡ drop (p + length sep.now) haystack.now)
+        ]
+    }
+{
+    match memchr::memmem::find(haystack, sep) {
+        Some(p) => Some((&haystack[..p], &haystack[p + sep.len()..])),
+        None => None,
+    }
+}
+
+/// The bytes before the last separator and after it.
+pub fn rsplit_once_str<'a>(haystack: &'a [u8], sep: &[u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures {
+        elim (specs.rfind sep.now haystack.now) [
+          | None ↦ result ≡ None
+          | Some p ↦ (pair : _) × (result ≡ Some pair)
+              × (pair.0.now ≡ take p haystack.now) × (pair.1.now ≡ drop (p + length sep.now) haystack.now)
+        ]
+    }
+{
+    match memchr::memmem::rfind(haystack, sep) {
+        Some(p) => Some((&haystack[..p], &haystack[p + sep.len()..])),
+        None => None,
+    }
+}
+
+/// The lines, each with its `\n` if it has one. A text that ends with `\n` has no empty line after it.
+pub fn lines_with_terminator(bytes: &[u8]) -> Vec<&[u8]>
+    ensures { specs.texts result ≡ specs.lines_with (length bytes.now) bytes.now }
+{
+    let mut out = Vec::new();
+    let mut rest = bytes;
+    for _round in 0..bytes.len() {
+        if rest.len() == 0 {
+            return out;
+        }
+        match memchr::memchr(b'\n', rest) {
+            Some(p) => {
+                out.push(&rest[..p + 1]);
+                rest = &rest[p + 1..];
+            }
+            None => {
+                out.push(rest);
+                return out;
+            }
+        }
+    }
+    out
+}
+
+/// A line without its `\n`, or its `\r\n`.
+fn trim_last_terminator(line: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.without_terminator line.now }
+{
+    let n = line.len();
+    if n > 0 && line[n - 1] == b'\n' {
+        if n > 1 && line[n - 2] == b'\r' {
+            return &line[..n - 2];
+        }
+        return &line[..n - 1];
+    }
+    line
+}
+
+/// The lines, without their `\n` or `\r\n`.
+pub fn lines(bytes: &[u8]) -> Vec<&[u8]>
+    ensures { specs.texts result ≡ specs.map_lines (specs.lines_with (length bytes.now) bytes.now) }
+{
+    let mut out = Vec::new();
+    let mut rest = bytes;
+    for _round in 0..bytes.len() {
+        if rest.len() == 0 {
+            return out;
+        }
+        match memchr::memchr(b'\n', rest) {
+            Some(p) => {
+                out.push(trim_last_terminator(&rest[..p + 1]));
+                rest = &rest[p + 1..];
+            }
+            None => {
+                out.push(trim_last_terminator(rest));
+                return out;
+            }
+        }
+    }
+    out
+}
+
+/// The bytes with the first `count` places of the needle replaced. An empty needle is at every place.
+pub fn replacen(haystack: &[u8], needle: &[u8], by: &[u8], count: usize) -> Vec<u8>
+    ensures {
+        result ≡ specs.replacen needle.now by.now haystack.now 0 count
+            (specs.finds (length haystack.now + 1) needle.now haystack.now 0)
+    }
+{
+    let mut out = Vec::new();
+    let mut from = 0;
+    let mut at = 0;
+    let mut left = count;
+    let step = if needle.len() == 0 { 1 } else { needle.len() };
+    for _round in 0..haystack.len() + 1 {
+        if left == 0 || at > haystack.len() {
+            out.extend_from_slice(&haystack[from..]);
+            return out;
+        }
+        match memchr::memmem::find(&haystack[at..], needle) {
+            Some(p) => {
+                out.extend_from_slice(&haystack[from..at + p]);
+                out.extend_from_slice(by);
+                from = at + p + needle.len();
+                at = at + p + step;
+                left -= 1;
+            }
+            None => {
+                out.extend_from_slice(&haystack[from..]);
+                return out;
+            }
+        }
+    }
+    out.extend_from_slice(&haystack[from..]);
+    out
+}
+
+/// The bytes with every place of the needle replaced.
+pub fn replace(haystack: &[u8], needle: &[u8], by: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.replace needle.now by.now haystack.now }
+{
+    replacen(haystack, needle, by, haystack.len() + 1)
+}

@@ -1,0 +1,406 @@
+-- Copyright 2026 The bstr-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Bytes
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.bstr.crate.needs use trim-trim_end-loop-_round-init-goal,
+    utf8-last_start-loop-start-preserved-goal, utf8-last_start-returns-goal,
+    utf8-decode_last_utf8-returns-then-start-len-goal, utf8-decode_last_utf8-returns-goal,
+    trim-trim_end-returns-then-not-is_whitespace-goal, trim-trim_end-loop-_round-preserved-goal,
+    split-split_str-loop-_round-preserved-goal, split-replacen-loop-_round-preserved-goal,
+    split-lines-returns-then-len-eq0-goal, split-lines-loop-_round-preserved-goal,
+    split-trim_last_terminator-returns-then-line-eq13-goal, split-trim_last_terminator-returns-then-line-eq10-goal,
+    split-trim_last_terminator-returns-goal, trim-trim_start-loop-_round-init-goal,
+    trim-trim_start-loop-_round-preserved-goal, utf8-chars-loop-at-preserved-goal, utf8-chars-returns-goal,
+    utf8-to_str_lossy-loop-at-preserved-goal, utf8-to_str_lossy-returns-goal
+from Rattle.bstr.crate.proofs.Bytes use drop_past, empty_first, empty_last, encode_all_snoc, first_stop, last_stop,
+    lossy_end, lossy_step, last_none, last_some, texts-append, map_lines-append, replacen_nil, finds_past,
+    finds_none, finds_some, lines_step, replacen_step, lines_nil, without_crlf, without_lf, without_none
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from RattleGenerated.Prelude use ◌%◌
+from RattleLanguage.Target use address_space
+from Rattle.bstr.specs.Bytes use cut, finds, max1, replacen, texts, lines_with, map_lines, line_after, without_terminator
+from Rattle.memchr.specs use find, first, is
+from Rattle.bstr.specs.Bytes use Decodes, DecodesLast, Lossy, is_cont, lossy_char
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_length
+from Rattle.core.specs.Text.Char use is_whitespace
+from Rattle.core.specs.Text.Str.Pattern use EndIs, Strips, another, drop_last, nothing
+from Rattle.core.specs.Text.Utf8 use IsFirst, IsLast, encode, encode_all
+from native.List use drop, get_elem?-eq-get_or, get_or, length, lengths, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.bstr.crate.proofs.Bytes use find_fits, first_fits, length-ascii_lower, length-ascii_upper, rfind_fits,
+    too_short
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, texts-append, map_lines-append, replacen_nil, append-nil, append_assoc, length-ascii_lower, length-ascii_upper, too_short,
+    find_fits, rfind_fits, first_fits)
+
+-- ---- Characters one after another
+
+pub utf8-chars-loop-at-preserved {𝓁} : utf8-chars-loop-at-preserved-goal {𝓁}
+utf8-chars-loop-at-preserved known =
+    let bytes = known.args.bytes.now in
+    let found = known.decode_utf8-found.result.0 in
+    let len = known.decode_utf8-found.result.1 in
+    let part : known.index.result.now ≡ drop known.loop-at.at bytes = known.index.ensures.value in
+    let decodes : Decodes (drop known.loop-at.at bytes) found len =
+        subst (λ x. Decodes x found len) part known.decode_utf8-found.ensures.value in
+    let short : known.loop-at.at < length bytes = omega only (known.loop-at-test.is, known.len.ensures.value) in
+    let pushed : known.borrow-push.new ≡ known.loop-at.out ++ [ lossy_char found ] =
+        known.push.ensures.value ∙ ap (λ v. known.loop-at.out ++ [ v ]) known.lossy.ensures.value in
+    (grind only (known.at.is, known.decode_utf8-found.ensures.fits.0, ap length part, lengths, short),
+      λ later rest.
+        subst (λ o. Lossy bytes (o ++ later)) (sym pushed)
+          (lossy_step bytes known.loop-at.at known.loop-at.out found len short decodes known.loop-at.invariant.1 later
+            (subst (λ a. Lossy (drop a bytes) later) known.at.is rest)))
+
+pub utf8-chars-returns {𝓁} : utf8-chars-returns-goal {𝓁}
+utf8-chars-returns known =
+    lossy_end known.args.bytes.now known.loop-at.at known.loop-at.out
+      (omega only (known.loop-at-test.is, known.len.ensures.value)) known.loop-at.invariant.1
+
+pub utf8-to_str_lossy-loop-at-preserved {𝓁} : utf8-to_str_lossy-loop-at-preserved-goal {𝓁}
+utf8-to_str_lossy-loop-at-preserved known =
+    let bytes = known.args.bytes.now in
+    let found = known.decode_utf8-found.result.0 in
+    let len = known.decode_utf8-found.result.1 in
+    let inv = known.loop-at.invariant in
+    let done = inv.1 in
+    let part : known.index.result.now ≡ drop known.loop-at.at bytes = known.index.ensures.value in
+    let decodes : Decodes (drop known.loop-at.at bytes) found len =
+        subst (λ x. Decodes x found len) part known.decode_utf8-found.ensures.value in
+    let short : known.loop-at.at < length bytes = omega only (known.loop-at-test.is, known.len.ensures.value) in
+    let pushed : known.borrow-push.new ≡ encode_all (done ++ [ lossy_char found ]) =
+        known.push.ensures.value ∙ ap (λ v. known.loop-at.out ++ encode v) known.lossy.ensures.value
+        ∙ ap (λ o. o ++ encode (lossy_char found)) inv.2 ∙ sym (encode_all_snoc done (lossy_char found)) in
+    (grind only (known.at.is, known.decode_utf8-found.ensures.fits.0, ap length part, lengths, short),
+      done ++ [ lossy_char found ], pushed,
+      λ later rest.
+        lossy_step bytes known.loop-at.at done found len short decodes inv.3 later
+          (subst (λ a. Lossy (drop a bytes) later) known.at.is rest))
+
+pub utf8-to_str_lossy-returns {𝓁} : utf8-to_str_lossy-returns-goal {𝓁}
+utf8-to_str_lossy-returns known =
+    let inv = known.loop-at.invariant in
+    (inv.1,
+      lossy_end known.args.bytes.now known.loop-at.at inv.1
+        (omega only (known.loop-at-test.is, known.len.ensures.value)) inv.3,
+      inv.2)
+
+-- ---- Trimming
+
+pub trim-trim_start-loop-_round-init {𝓁} : trim-trim_start-loop-_round-init-goal {𝓁}
+trim-trim_start-loop-_round-init known = (known.len.ensures.value, omega, omega, nothing)
+
+pub trim-trim_end-loop-_round-init {𝓁} : trim-trim_end-loop-_round-init-goal {𝓁}
+trim-trim_end-loop-_round-init known = (known.len.ensures.value, omega, omega, nothing)
+
+pub trim-trim_start-loop-_round-preserved {𝓁} : trim-trim_start-loop-_round-preserved-goal {𝓁}
+trim-trim_start-loop-_round-preserved known =
+    let inv = known.loop-_round.invariant in
+    let rest = known.loop-_round.rest.now in
+    let c = known.in-Some.field-0 in
+    let len = known.decode_utf8-found.result.1 in
+    let decodes : Decodes rest (some c) len =
+        subst (λ f. Decodes rest f len) known.in-Some.is known.decode_utf8-found.ensures.value in
+    let ws : is_whitespace c ≡ true = sym known.is_whitespace.ensures.value ∙ known.if-not-is_whitespace.is in
+    let part : known.index-rest.result.now ≡ drop len rest = known.index-rest.ensures.value in
+    let one : 1 ≤ len = omega only (decodes.1, (encode_length c).0) in
+    (inv.0,
+      grind only (known.loop-_round-test.is, inv.0, known.len.ensures.value, known.ranges.bytes-length,
+        known.wide_words.address_space),
+      grind only (inv.2, known.decode_utf8-found.ensures.fits.0, ap length part, lengths, one, known.loop-_round-test.is,
+        known.len.ensures.value, known.ranges.bytes-length, known.wide_words.address_space),
+      subst (Strips (EndIs IsFirst λ c. is_whitespace c ≡ true) drop known.args.bytes.now) (sym part)
+        (another rest len inv.3 (c, drop len rest, decodes.0, ws, decodes.1)))
+
+-- ---- The last character
+
+pub utf8-last_start-loop-start-preserved {𝓁} : utf8-last_start-loop-start-preserved-goal {𝓁}
+utf8-last_start-loop-start-preserved known =
+    let inv = known.loop-start.invariant in
+    let bytes = known.args.bytes.now in
+    let start = known.loop-start.start in
+    let v = known.element-bytes.value in
+    let short : start < length bytes = omega only (inv.0, inv.2) in
+    let at : get_or bytes start 0 ≡ v = cc only (known.element-bytes.is, get_elem?-eq-get_or bytes 0 short) in
+    let cont : is_cont v ≡ true =
+        grind_qf only (known.is_leading_or_invalid.ensures.value, known.if-not-is_leading_or_invalid.is) in
+    (inv.0, omega only (known.if-start-limit.is, known.start-2.is), omega only (inv.2, known.start-2.is), inv.3, inv.4,
+      λ j more less.
+        let cases : (j ≡ start) ⊎ (start < j) = omega only (more, known.start-2.is, known.if-start-limit.is) in
+        elim cases [
+          | inl e ↦ ap (λ n. is_cont (get_or bytes n 0)) e ∙ ap is_cont at ∙ cont
+          | inr later ↦ inv.5 j later less
+        ])
+
+pub utf8-last_start-returns {𝓁} : utf8-last_start-returns-goal {𝓁}
+utf8-last_start-returns known =
+    let inv = known.loop-start.invariant in
+    let bytes = known.args.bytes.now in
+    let start = known.loop-start.start in
+    (omega only (inv.0, inv.2), omega only (inv.0, inv.1, inv.3),
+      λ j later less. inv.5 j later (omega only (inv.0, less)),
+      elim known.not-then-start-limit.branch [
+        | inl way ↦
+            elim inv.4 [
+              | inl zero_limit ↦ inr (inl (omega only (zero_limit, inv.1, way.if-start-limit.is)))
+              | inr four ↦ inl (omega only (four, inv.0, inv.1, way.if-start-limit.is))
+            ]
+        | inr way ↦
+            let short : start < length bytes = omega only (inv.0, inv.2) in
+            let at : get_or bytes start 0 ≡ way.element-bytes.value =
+                cc only (way.element-bytes.is, get_elem?-eq-get_or bytes 0 short) in
+            let lead : is_cont way.element-bytes.value ≡ false =
+                grind_qf only (way.is_leading_or_invalid.ensures.value, way.if-not-is_leading_or_invalid.is) in
+            inr (inr (ap is_cont at ∙ lead))
+      ])
+
+pub utf8-decode_last_utf8-returns-then-start-len {𝓁} : utf8-decode_last_utf8-returns-then-start-len-goal {𝓁}
+utf8-decode_last_utf8-returns-then-start-len known =
+    let bytes = known.args.bytes.now in
+    let start = known.last_start-start.result in
+    let found = known.decode_utf8-found.result.0 in
+    let size = known.decode_utf8-found.result.1 in
+    let part : known.index.result.now ≡ drop start bytes = known.index.ensures.value in
+    let decodes : Decodes (drop start bytes) found size =
+        subst (λ x. Decodes x found size) part known.decode_utf8-found.ensures.value in
+    inr (last_none bytes start found size known.last_start-start.ensures.value decodes
+          (inr (λ total. known.if-start-len.is (total ∙ sym known.len-len.ensures.value))),
+        omega, omega only (known.if-len-eq0.is, known.len-len.ensures.value), omega)
+
+pub utf8-decode_last_utf8-returns {𝓁} : utf8-decode_last_utf8-returns-goal {𝓁}
+utf8-decode_last_utf8-returns known =
+    let bytes = known.args.bytes.now in
+    let start = known.last_start-start.result in
+    let found = known.decode_utf8-found.result.0 in
+    let size = known.decode_utf8-found.result.1 in
+    let ls = known.last_start-start.ensures.value in
+    let part : known.index.result.now ≡ drop start bytes = known.index.ensures.value in
+    let decodes : Decodes (drop start bytes) found size =
+        subst (λ x. Decodes x found size) part known.decode_utf8-found.ensures.value in
+    let total : start + size ≡ length bytes = known.if-start-len.is ∙ known.len-len.ensures.value in
+    let fits = known.decode_utf8-found.ensures.fits in
+    let one : 1 ≤ size = fits.1 (grind only (ap length part, lengths, ls.0)) in
+    let within : size ≤ length bytes = grind only (fits.0, ap length part, lengths) in
+    elim known.match-found.branch [
+      | inl way ↦
+          let c = way.in-Some.field-0 in
+          let dec : Decodes (drop start bytes) (some c) size = subst (λ f. Decodes (drop start bytes) f size) way.in-Some.is decodes in
+          subst (λ r. DecodesLast bytes r.0 r.1) (sym way.value-is)
+            (last_some bytes start c size dec total, dec.1)
+      | inr way ↦
+          let no_last = last_none bytes start found size ls decodes (inl way.in-None.is) in
+          elim way.if-size-le3.branch [
+            | inl inner ↦
+                subst (λ r. DecodesLast bytes r.0 r.1) (sym (way.value-is ∙ inner.value-is))
+                  (inr (no_last, one, within, inner.if-size-le3.is))
+            | inr inner ↦
+                subst (λ r. DecodesLast bytes r.0 r.1) (sym (way.value-is ∙ inner.value-is))
+                  (inr (no_last, omega, omega only (one, within), omega))
+          ]
+    ]
+
+pub trim-trim_end-returns-then-not-is_whitespace {𝓁} : trim-trim_end-returns-then-not-is_whitespace-goal {𝓁}
+trim-trim_end-returns-then-not-is_whitespace known =
+    let rest = known.loop-_round.rest.now in
+    let c = known.in-Some.field-0 in
+    let len = known.decode_last_utf8-found.result.1 in
+    let dec : DecodesLast rest (some c) len =
+        subst (λ f. DecodesLast rest f len) known.in-Some.is known.decode_last_utf8-found.ensures.value in
+    let fails : is_whitespace c ≡ false = sym known.is_whitespace.ensures.value ∙ known.if-not-is_whitespace.is in
+    (known.loop-_round.invariant.3, inl (last_stop is_whitespace c (take (length rest - len) rest) dec.0 fails))
+
+pub trim-trim_end-loop-_round-preserved {𝓁} : trim-trim_end-loop-_round-preserved-goal {𝓁}
+trim-trim_end-loop-_round-preserved known =
+    let inv = known.loop-_round.invariant in
+    let rest = known.loop-_round.rest.now in
+    let c = known.in-Some.field-0 in
+    let len = known.decode_last_utf8-found.result.1 in
+    let dec : DecodesLast rest (some c) len =
+        subst (λ f. DecodesLast rest f len) known.in-Some.is known.decode_last_utf8-found.ensures.value in
+    let ws : is_whitespace c ≡ true = sym known.is_whitespace.ensures.value ∙ known.if-not-is_whitespace.is in
+    let part : known.index-rest.result.now ≡ take (length rest - len) rest =
+        known.index-rest.ensures.value ∙ ap (λ n. take (n - len) rest) known.len-in-Some.ensures.value in
+    let one : 1 ≤ len = omega only (dec.1, (encode_length c).0) in
+    let within : len ≤ length rest = grind only (ap length dec.0.1, lengths, dec.1) in
+    (inv.0,
+      grind only (known.loop-_round-test.is, inv.0, known.len.ensures.value, known.ranges.bytes-length,
+        known.wide_words.address_space),
+      grind only (inv.2, ap length part, lengths, one, within, known.loop-_round-test.is,
+        known.len.ensures.value, known.ranges.bytes-length, known.wide_words.address_space),
+      subst (Strips (EndIs IsLast λ c. is_whitespace c ≡ true) drop_last known.args.bytes.now) (sym part)
+        (another rest len inv.3 (c, take (length rest - len) rest, dec.0, ws, dec.1)))
+
+-- ---- Splitting
+
+pub split-split_str-loop-_round-preserved {𝓁} : split-split_str-loop-_round-preserved-goal {𝓁}
+split-split_str-loop-_round-preserved known =
+    let inv = known.loop-_round.invariant in
+    let h = known.args.haystack.now in
+    let sep = known.args.sep.now in
+    let at = known.loop-_round.at in
+    let from = known.loop-_round.from in
+    let round = known.loop-_round._round in
+    let p = known.in-Some.field-0 in
+    let within : at ≤ length h = omega only (known.if-at-len.is, known.len-3.ensures.value) in
+    let found : find sep (drop at h) ≡ some p =
+        ap (find sep) (sym known.index-2.ensures.value) ∙ sym known.find.ensures.value ∙ known.in-Some.is in
+    let fits : p + length sep ≤ length (drop at h) = find_fits sep (drop at h) p found in
+    let fits2 : at + p + length sep ≤ length h = grind only (fits, within, lengths) in
+    let r1 : (round + 1) % address_space known.target ≡ round + 1 =
+        grind only (known.loop-_round-test.is, known.ranges.haystack-length, known.wide_words.address_space, known.len-2.ensures.value) in
+    let fuel : (known.len-2.result + 1) - round ≡ suc ((known.len-2.result + 1) - (round + 1)) =
+        omega only (known.loop-_round-test.is, inv.0, known.len-2.ensures.value) in
+    let stepf : finds ((known.len-2.result + 1) - round) sep h at
+        ≡ (at + p) ∷ finds ((known.len-2.result + 1) - (round + 1)) sep h (at + p + max1 (length sep)) =
+        ap (λ n. finds n sep h at) fuel ∙ finds_some _ sep h at p within found in
+    let e1 : texts known.loop-_round.out ++ (drop from (take (at + p) h)
+            ∷ cut sep h (at + p + length sep) (finds ((known.len-2.result + 1) - (round + 1)) sep h (at + p + max1 (length sep))))
+        ≡ cut sep h 0 (finds (length h + 1) sep h 0) =
+        ap (λ fs. texts known.loop-_round.out ++ cut sep h from fs) (sym stepf) ∙ inv.5 in
+    let part : known.index-in-Some.result.now ≡ drop from (take (at + p) h) = known.index-in-Some.ensures.value in
+    let main : texts known.borrow-push-in-Some.new ++ cut sep h known.from.result
+            (finds ((known.len-2.result + 1) - (round + 1) % address_space known.target) sep h known.at.result)
+        ≡ cut sep h 0 (finds (length h + 1) sep h 0) =
+        rw (known.push-in-Some.ensures.value, texts-append, part, append_assoc, known.from.is,
+            known.len-in-Some.ensures.value, known.at.is, inv.2, r1) e1 in
+    (inv.0, omega only (r1, known.loop-_round-test.is, inv.0, known.len-2.ensures.value), inv.2,
+      grind only (known.from.is, known.at.is, known.len-in-Some.ensures.value, inv.2, max1),
+      omega only (known.from.is, known.len-in-Some.ensures.value, fits2), main)
+
+pub split-replacen-loop-_round-preserved {𝓁} : split-replacen-loop-_round-preserved-goal {𝓁}
+split-replacen-loop-_round-preserved known =
+    let inv = known.loop-_round.invariant in
+    let h = known.args.haystack.now in
+    let needle = known.args.needle.now in
+    let by = known.args.by.now in
+    let at = known.loop-_round.at in
+    let from = known.loop-_round.from in
+    let left = known.loop-_round.left in
+    let round = known.loop-_round._round in
+    let p = known.in-Some.field-0 in
+    let within : at ≤ length h = omega only (known.if-at-len.is, known.len-else-left-eq0.ensures.value) in
+    let found : find needle (drop at h) ≡ some p =
+        ap (find needle) (sym known.index-2.ensures.value) ∙ sym known.find.ensures.value ∙ known.in-Some.is in
+    let fits : p + length needle ≤ length (drop at h) = find_fits needle (drop at h) p found in
+    let fits2 : at + p + length needle ≤ length h = grind only (fits, within, lengths) in
+    let r1 : (round + 1) % address_space known.target ≡ round + 1 =
+        grind only (known.loop-_round-test.is, known.ranges.haystack-length, known.wide_words.address_space, known.len-2.ensures.value) in
+    let fuel : (known.len-2.result + 1) - round ≡ suc ((known.len-2.result + 1) - (round + 1)) =
+        omega only (known.loop-_round-test.is, inv.0, known.len-2.ensures.value) in
+    let rest = finds ((known.len-2.result + 1) - (round + 1)) needle h (at + p + max1 (length needle)) in
+    let stepf : finds ((known.len-2.result + 1) - round) needle h at ≡ (at + p) ∷ rest =
+        ap (λ n. finds n needle h at) fuel ∙ finds_some _ needle h at p within found in
+    let e1 : known.loop-_round.out ++ (drop from (take (at + p) h)
+            ++ (by ++ replacen needle by h (at + p + length needle) (left - 1) rest))
+        ≡ replacen needle by h 0 known.args.count (finds (length h + 1) needle h 0) =
+        sym (ap (λ r. known.loop-_round.out ++ r)
+            (replacen_step needle by h from left (at + p) rest known.if-left-eq0.is))
+        ∙ ap (λ fs. known.loop-_round.out ++ replacen needle by h from left fs) (sym stepf) ∙ inv.5 in
+    let part : known.index-in-Some.result.now ≡ drop from (take (at + p) h) = known.index-in-Some.ensures.value in
+    let once = equal_appends known.extend_from_slice-in-Some.ensures.value in
+    let twice = equal_appends known.extend_from_slice-in-Some-2.ensures.value in
+    let main : known.borrow-extend_from_slice-in-Some-2.new ++ replacen needle by h known.from.result known.left.result
+            (finds ((known.len-2.result + 1) - (round + 1) % address_space known.target) needle h known.at.result)
+        ≡ replacen needle by h 0 known.args.count (finds (length h + 1) needle h 0) =
+        rw (twice, once, part, append_assoc, append_assoc, known.from.is, known.len-in-Some.ensures.value, known.at.is,
+            inv.2, r1, known.left.is) e1 in
+    (inv.0, omega only (r1, known.loop-_round-test.is, inv.0, known.len-2.ensures.value), inv.2,
+      grind only (known.from.is, known.at.is, known.len-in-Some.ensures.value, inv.2, max1),
+      omega only (known.from.is, known.len-in-Some.ensures.value, fits2), main)
+
+pub split-lines-returns-then-len-eq0 {𝓁} : split-lines-returns-then-len-eq0-goal {𝓁}
+split-lines-returns-then-len-eq0 known =
+    let inv = known.loop-_round.invariant in
+    let rest = known.loop-_round.rest.now in
+    let empty : rest ≡ [] = grind only (known.if-len-eq0.is, known.len-2.ensures.value, lengths) in
+    let e : lines_with (known.len.result - known.loop-_round._round) rest ≡ [] =
+        ap (lines_with _) empty ∙ lines_nil _ in
+    sym (append-nil (texts known.loop-_round.out))
+      ∙ ap (λ l. texts known.loop-_round.out ++ map_lines l) (sym e) ∙ inv.2
+
+pub split-lines-loop-_round-preserved {𝓁} : split-lines-loop-_round-preserved-goal {𝓁}
+split-lines-loop-_round-preserved known =
+    let inv = known.loop-_round.invariant in
+    let rest = known.loop-_round.rest.now in
+    let round = known.loop-_round._round in
+    let p = known.in-Some.field-0 in
+    let full : rest ≡ [] → ⊥ = λ e. known.if-len-eq0.is (known.len-2.ensures.value ∙ ap length e) in
+    let found : first (is 10) rest ≡ some p = sym known.memchr.ensures.value ∙ known.in-Some.is in
+    let r1 : (round + 1) % address_space known.target ≡ round + 1 =
+        grind only (known.loop-_round-test.is, known.ranges.bytes-length, known.wide_words.address_space, known.len.ensures.value) in
+    let fuel : known.len.result - round ≡ suc (known.len.result - (round + 1)) =
+        omega only (known.loop-_round-test.is, inv.0, known.len.ensures.value) in
+    let later = known.len.result - (round + 1) in
+    let stepl : lines_with (known.len.result - round) rest
+        ≡ take (p + 1) rest ∷ lines_with later (drop (p + 1) rest) =
+        ap (λ n. lines_with n rest) fuel ∙ lines_step later rest full
+          ∙ ap (λ o. line_after rest o (lines_with later)) found in
+    let e1 : texts known.loop-_round.out ++ (without_terminator (take (p + 1) rest)
+            ∷ map_lines (lines_with later (drop (p + 1) rest)))
+        ≡ map_lines (lines_with (length known.args.bytes.now) known.args.bytes.now) =
+        ap (λ l. texts known.loop-_round.out ++ map_lines l) (sym stepl) ∙ inv.2 in
+    let part : known.index.result.now ≡ take (p + 1) rest = known.index.ensures.value in
+    let part2 : known.index-rest.result.now ≡ drop (p + 1) rest = known.index-rest.ensures.value in
+    let main : texts known.borrow-push.new ++ map_lines (lines_with (known.len.result
+            - (round + 1) % address_space known.target) known.index-rest.result.now)
+        ≡ map_lines (lines_with (length known.args.bytes.now) known.args.bytes.now) =
+        rw (known.push.ensures.value, texts-append, known.trim_last_terminator.ensures.value, part, append_assoc,
+            part2, r1) e1 in
+    (inv.0, omega only (r1, known.loop-_round-test.is, inv.0), main)
+
+pub split-trim_last_terminator-returns-then-line-eq13 {𝓁} : split-trim_last_terminator-returns-then-line-eq13-goal {𝓁}
+split-trim_last_terminator-returns-then-line-eq13 known =
+    let line = known.args.line.now in
+    let n = known.len-n.result in
+    let size : n ≡ length line = known.len-n.ensures.value in
+    let lf : get_or line (length line - 1) 0 ≡ 10 =
+        cc only (known.element-line.is, known.if-line-eq10.is, size,
+          get_elem?-eq-get_or line 0 {n = known.len-n.result - 1} (omega only (size, known.if-n-gt0.is))) in
+    let cr : get_or line (length line - 2) 0 ≡ 13 =
+        cc only (known.element-line-2.is, known.if-line-eq13.is, size,
+          get_elem?-eq-get_or line 0 {n = known.len-n.result - 2} (omega only (size, known.if-n-gt1.is))) in
+    known.index.ensures.value ∙ ap (λ m. take (m - 2) line) size
+      ∙ sym (without_crlf line (omega only (size, known.if-n-gt1.is)) lf cr)
+
+pub split-trim_last_terminator-returns-then-line-eq10 {𝓁} : split-trim_last_terminator-returns-then-line-eq10-goal {𝓁}
+split-trim_last_terminator-returns-then-line-eq10 known =
+    let line = known.args.line.now in
+    let n = known.len-n.result in
+    let size : n ≡ length line = known.len-n.ensures.value in
+    let lf : get_or line (length line - 1) 0 ≡ 10 =
+        cc only (known.element-line.is, known.if-line-eq10.is, size,
+          get_elem?-eq-get_or line 0 {n = known.len-n.result - 1} (omega only (size, known.if-n-gt0.is))) in
+    let why : (length line ≤ 1) ⊎ (get_or line (length line - 2) 0 ≡ 13 → ⊥) =
+        elim known.not-then-n-gt1.branch [
+          | inl way ↦ inl (omega only (size, way.if-n-gt1.is))
+          | inr way ↦ inr (λ cr. way.if-line-eq13.is
+              (cc only (way.element-line-2.is, cr, size,
+                get_elem?-eq-get_or line 0 {n = known.len-n.result - 2} (omega only (size, way.if-n-gt1.is)))))
+        ] in
+    known.index-then-line-eq10.ensures.value ∙ ap (λ m. take (m - 1) line) size
+      ∙ sym (without_lf line (omega only (size, known.if-n-gt0.is)) lf why)
+
+pub split-trim_last_terminator-returns {𝓁} : split-trim_last_terminator-returns-goal {𝓁}
+split-trim_last_terminator-returns known =
+    let line = known.args.line.now in
+    let size : known.len-n.result ≡ length line = known.len-n.ensures.value in
+    let why : (length line ≤ 0) ⊎ (get_or line (length line - 1) 0 ≡ 10 → ⊥) =
+        elim known.not-then-n-gt0.branch [
+          | inl way ↦ inl (omega only (size, way.if-n-gt0.is))
+          | inr way ↦ inr (λ lf. way.if-line-eq10.is
+              (cc only (way.element-line.is, lf, size,
+                get_elem?-eq-get_or line 0 {n = known.len-n.result - 1} (omega only (size, way.if-n-gt0.is)))))
+        ] in
+    sym (without_none line why)

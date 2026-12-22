@@ -1,0 +1,63 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! ASCII letters in either case. Other bytes stay as they are.
+
+use std::vec::Vec;
+
+fn lower_byte(b: u8) -> u8
+    ensures { result ≡ specs.lower_byte b }
+{
+    if b >= b'A' && b <= b'Z' { b + 32 } else { b }
+}
+
+fn upper_byte(b: u8) -> u8
+    ensures { result ≡ specs.upper_byte b }
+{
+    if b >= b'a' && b <= b'z' { b - 32 } else { b }
+}
+
+pub fn to_ascii_lowercase(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.ascii_lower bytes.now }
+{
+    let mut out = Vec::new();
+    for &b in bytes {
+        out.push(lower_byte(b));
+    }
+    out
+}
+
+pub fn to_ascii_uppercase(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.ascii_upper bytes.now }
+{
+    let mut out = Vec::new();
+    for &b in bytes {
+        out.push(upper_byte(b));
+    }
+    out
+}
+
+pub fn make_ascii_lowercase(bytes: &mut [u8])
+    ensures { bytes.new ≡ specs.ascii_lower bytes.old }
+{
+    let changed = to_ascii_lowercase(bytes);
+    bytes.copy_from_slice(changed.as_slice());
+}
+
+pub fn make_ascii_uppercase(bytes: &mut [u8])
+    ensures { bytes.new ≡ specs.ascii_upper bytes.old }
+{
+    let changed = to_ascii_uppercase(bytes);
+    bytes.copy_from_slice(changed.as_slice());
+}
+
+pub fn is_ascii(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.is_ascii bytes.now }
+{
+    for &b in bytes {
+        if b >= 128 {
+            return false;
+        }
+    }
+    true
+}

@@ -1,0 +1,114 @@
+-- Copyright 2026 The bstr-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌/◌
+from Rattle.bstr.crate.given use ascii-is_ascii-given, ascii-to_ascii_lowercase-given,
+    ascii-to_ascii_uppercase-given, search-find_iter-given, split-lines-given, split-lines_with_terminator-given,
+    split-replacen-given, split-split_str-given, trim-trim_end-given, trim-trim_start-given, utf8-chars-given,
+    utf8-last_start-given, utf8-to_str_lossy-given
+from Rattle.bstr.specs use Fits, is_cont, Lossy, max1, ascii_lower, ascii_upper, cut, finds, is_ascii, lines_with, map_lines, replacen,
+    texts
+from Rattle.core.specs.Text.Char use is_whitespace
+from Rattle.core.specs.Text.Str.Pattern use EndIs, Strips, drop_last
+from Rattle.core.specs.Text.Utf8 use IsFirst, IsLast, encode_all
+from native.Bool use eqb
+from native.List use drop, get_or, length, take
+from std.List use List, ◌++◌
+from std.Bool use true
+from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
+
+abbrev pub ascii-to_ascii_lowercase {𝓁} : ascii-to_ascii_lowercase-given {𝓁, _}
+ascii-to_ascii_lowercase = record {
+  loop-b = λ now. now.out ++ ascii_lower now.b-iterator ≡ ascii_lower now.bytes.now;
+}
+
+abbrev pub ascii-to_ascii_uppercase {𝓁} : ascii-to_ascii_uppercase-given {𝓁, _}
+ascii-to_ascii_uppercase = record {
+  loop-b = λ now. now.out ++ ascii_upper now.b-iterator ≡ ascii_upper now.bytes.now;
+}
+
+abbrev pub ascii-is_ascii {𝓁} : ascii-is_ascii-given {𝓁, _}
+ascii-is_ascii = record {
+  loop-b = λ now. is_ascii now.b-iterator ≡ is_ascii now.bytes.now;
+}
+
+abbrev pub utf8-chars {𝓁} : utf8-chars-given {𝓁, _}
+utf8-chars = record {
+  loop-at = λ now. (now.at ≤ length now.bytes.now)
+      × ((later : List ℕ) → Lossy (drop now.at now.bytes.now) later → Lossy now.bytes.now (now.out ++ later));
+  loop-at-measure = λ now. length now.bytes - now.at;
+}
+
+abbrev pub utf8-to_str_lossy {𝓁} : utf8-to_str_lossy-given {𝓁, _}
+utf8-to_str_lossy = record {
+  loop-at = λ now. (now.at ≤ length now.bytes.now) × (done : List ℕ) × (now.out ≡ encode_all done)
+      × ((later : List ℕ) → Lossy (drop now.at now.bytes.now) later → Lossy now.bytes.now (done ++ later));
+  loop-at-measure = λ now. length now.bytes - now.at;
+}
+
+abbrev pub utf8-last_start {𝓁} : utf8-last_start-given {𝓁, _}
+utf8-last_start = record {
+  loop-start = λ now. (now.len ≡ length now.bytes.now) × (now.limit ≤ now.start) × (now.start < now.len)
+      × (now.len ≤ now.limit + 4) × ((now.limit ≡ 0) ⊎ (now.limit + 4 ≡ now.len))
+      × ((j : ℕ) → now.start < j → j < now.len → is_cont (get_or now.bytes.now j 0) ≡ true);
+  loop-start-measure = λ now. now.start;
+}
+
+abbrev pub search-find_iter {𝓁} : search-find_iter-given {𝓁, _}
+search-find_iter = record {
+  loop-_round = λ now. (now._round-end ≡ length now.haystack.now + 1) × (now._round ≤ now._round-end)
+      × (now.step ≡ max1 (length now.needle.now))
+      × (now.out ++ finds (now._round-end - now._round) now.needle.now now.haystack.now now.at
+          ≡ finds (length now.haystack.now + 1) now.needle.now now.haystack.now 0);
+}
+
+abbrev pub split-split_str {𝓁} : split-split_str-given {𝓁, _}
+split-split_str = record {
+  loop-_round = λ now. (now._round-end ≡ length now.haystack.now + 1) × (now._round ≤ now._round-end)
+      × (now.step ≡ max1 (length now.sep.now)) × (now.from ≤ now.at) × (now.from ≤ length now.haystack.now)
+      × (texts now.out ++ cut now.sep.now now.haystack.now now.from
+          (finds (now._round-end - now._round) now.sep.now now.haystack.now now.at)
+          ≡ cut now.sep.now now.haystack.now 0 (finds (length now.haystack.now + 1) now.sep.now now.haystack.now 0));
+}
+
+abbrev pub split-replacen {𝓁} : split-replacen-given {𝓁, _}
+split-replacen = record {
+  loop-_round = λ now. (now._round-end ≡ length now.haystack.now + 1) × (now._round ≤ now._round-end)
+      × (now.step ≡ max1 (length now.needle.now)) × (now.from ≤ now.at) × (now.from ≤ length now.haystack.now)
+      × (now.out ++ replacen now.needle.now now.by.now now.haystack.now now.from now.left
+          (finds (now._round-end - now._round) now.needle.now now.haystack.now now.at)
+          ≡ replacen now.needle.now now.by.now now.haystack.now 0 now.count
+              (finds (length now.haystack.now + 1) now.needle.now now.haystack.now 0));
+}
+
+abbrev pub split-lines_with_terminator {𝓁} : split-lines_with_terminator-given {𝓁, _}
+split-lines_with_terminator = record {
+  loop-_round = λ now. (now._round-end ≡ length now.bytes.now) × (now._round ≤ now._round-end)
+      × (texts now.out ++ lines_with (now._round-end - now._round) now.rest.now
+          ≡ lines_with (length now.bytes.now) now.bytes.now);
+}
+
+abbrev pub split-lines {𝓁} : split-lines-given {𝓁, _}
+split-lines = record {
+  loop-_round = λ now. (now._round-end ≡ length now.bytes.now) × (now._round ≤ now._round-end)
+      × (texts now.out ++ map_lines (lines_with (now._round-end - now._round) now.rest.now)
+          ≡ map_lines (lines_with (length now.bytes.now) now.bytes.now));
+}
+
+abbrev pub trim-trim_start {𝓁} : trim-trim_start-given {𝓁, _}
+trim-trim_start = record {
+  loop-_round = λ now. (now._round-end ≡ length now.bytes.now) × (now._round ≤ now._round-end)
+      × (length now.rest.now + now._round ≤ length now.bytes.now)
+      × Strips (EndIs IsFirst λ c. is_whitespace c ≡ true) drop now.bytes.now now.rest.now;
+}
+
+abbrev pub trim-trim_end {𝓁} : trim-trim_end-given {𝓁, _}
+trim-trim_end = record {
+  loop-_round = λ now. (now._round-end ≡ length now.bytes.now) × (now._round ≤ now._round-end)
+      × (length now.rest.now + now._round ≤ length now.bytes.now)
+      × Strips (EndIs IsLast λ c. is_whitespace c ≡ true) drop_last now.bytes.now now.rest.now;
+}

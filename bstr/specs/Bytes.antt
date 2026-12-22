@@ -1,0 +1,161 @@
+-- Copyright 2026 The bstr-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Bytes that are conventionally UTF-8. A byte is a number below 256. What UTF-8 is comes from Rattle's library, which
+-- follows section 3.9 of the Unicode standard: `IsFirst bytes c rest` says that the bytes are the encoding of the
+-- character `c` followed by `rest`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Text.Utf8 use HasNo, IsFirst, IsLast, encode
+from Rattle.core.specs.Text.Utf8Error use BeginsCharacter
+from Rattle.memchr.specs use find, first, is, starts_with
+from native.List use get_or
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- One character
+
+-- The bytes don't start with a character, and `len` of them are at fault: the first byte if it can begin no
+-- character, else the longest start of them that could. Section 3.9 calls those a maximal subpart.
+abbrev pub IsBad : (bytes : List ℕ) (len : ℕ) → Type 0
+IsBad bytes len =
+    HasNo IsFirst bytes
+    × len ≤ length bytes
+    × (((len ≡ 1) × ¬ (BeginsCharacter (take 1 bytes)))
+        ⊎ ((1 ≤ len) × BeginsCharacter (take len bytes)
+            × (len < length bytes → ¬ (BeginsCharacter (take (len + 1) bytes)))))
+
+-- What `decode_utf8` gives: the first character and its length, or no character and the length of the fault.
+abbrev pub Decodes : (bytes : List ℕ) → Option ℕ → ℕ → Type 0
+Decodes bytes (some c) len = IsFirst bytes c (drop len bytes) × (len ≡ length (encode c))
+Decodes bytes none len = ((bytes ≡ []) × (len ≡ 0)) ⊎ ((bytes ≢ []) × IsBad bytes len)
+
+-- What `decode_last_utf8` gives: the last character and its length, or no last character and from one to three
+-- bytes to drop.
+abbrev pub DecodesLast : (bytes : List ℕ) → Option ℕ → ℕ → Type 0
+DecodesLast bytes (some c) len =
+    IsLast bytes c (take (length bytes - len) bytes) × (len ≡ length (encode c))
+DecodesLast bytes none len =
+    ((bytes ≡ []) × (len ≡ 0)) ⊎ (HasNo IsLast bytes × (1 ≤ len) × (len ≤ length bytes) × (len ≤ 3))
+
+abbrev pub lossy_char : Option ℕ → ℕ
+lossy_char (some c) = c
+lossy_char none = 0xfffd
+
+-- The characters of the bytes, with U+FFFD for each fault: decode a character or a fault, and go on after it.
+pub data Lossy : List ℕ → List ℕ → Type 0 where
+  ended : Lossy [] []
+  step : (bytes : List ℕ) (found : Option ℕ) (len : ℕ) (later : List ℕ)
+      → bytes ≢ []
+      → Decodes bytes found len
+      → Lossy (drop len bytes) later
+      → Lossy bytes (lossy_char found ∷ later)
+
+-- ---- Searching
+
+abbrev pub ends_with : (needle text : List ℕ) → Bool
+ends_with needle text = leb (length needle) (length text) && starts_with needle (drop (length text - length needle) text)
+
+abbrev pub max1 : ℕ → ℕ
+max1 zero = 1
+max1 (suc n) = suc n
+
+abbrev pub after_find : (needle : List ℕ) (at : ℕ) → Option ℕ → (next : ℕ → List ℕ) → List ℕ
+after_find needle at none next = []
+after_find needle at (some p) next = (at + p) ∷ next (at + p + max1 (length needle))
+
+-- The places of the needle in the text, from `at` on, left to right and without overlap. An empty needle is at each
+-- place, the end too. `fuel` only has to be more than the length of the text.
+abbrev pub finds : (fuel : ℕ) (needle text : List ℕ) (at : ℕ) → List ℕ
+finds zero needle text at = []
+finds (suc fuel) needle text at =
+    cond (ltb (length text) at) [] (after_find needle at (find needle (drop at text)) (finds fuel needle text))
+
+-- The pieces between the places, from `from` on: what `split_str` gives.
+abbrev pub cut : (sep text : List ℕ) (from : ℕ) (places : List ℕ) → List (List ℕ)
+cut sep text from [] = [ drop from text ]
+cut sep text from (p ∷ places) = drop from (take p text) ∷ cut sep text (p + length sep) places
+
+-- The text with the needle replaced at those places, at most `count` of them.
+abbrev pub replacen : (needle by text : List ℕ) (from count : ℕ) (places : List ℕ) → List ℕ
+replacen needle by text from zero places = drop from text
+replacen needle by text from (suc count) [] = drop from text
+replacen needle by text from (suc count) (p ∷ places) =
+    drop from (take p text) ++ (by ++ replacen needle by text (p + length needle) count places)
+
+abbrev pub replace : (needle by text : List ℕ) → List ℕ
+replace needle by text =
+    replacen needle by text 0 (suc (length text)) (finds (suc (length text)) needle text 0)
+
+-- ---- ASCII
+
+abbrev pub lower_byte : ℕ → ℕ
+lower_byte b = cond (leb 65 b && leb b 90) (b + 32) b
+
+abbrev pub upper_byte : ℕ → ℕ
+upper_byte b = cond (leb 97 b && leb b 122) (b - 32) b
+
+abbrev pub ascii_lower : List ℕ → List ℕ
+ascii_lower [] = []
+ascii_lower (b ∷ rest) = lower_byte b ∷ ascii_lower rest
+
+abbrev pub ascii_upper : List ℕ → List ℕ
+ascii_upper [] = []
+ascii_upper (b ∷ rest) = upper_byte b ∷ ascii_upper rest
+
+abbrev pub is_ascii : List ℕ → Bool
+is_ascii [] = true
+is_ascii (b ∷ rest) = ltb b 128 && is_ascii rest
+
+-- ---- Lines
+
+abbrev pub line_after : (text : List ℕ) → Option ℕ → (next : List ℕ → List (List ℕ)) → List (List ℕ)
+line_after text none next = [ text ]
+line_after text (some p) next = take (p + 1) text ∷ next (drop (p + 1) text)
+
+-- The lines, each with its `\n` if it has one. `fuel` only has to be the length of the text.
+abbrev pub lines_with : (fuel : ℕ) → List ℕ → List (List ℕ)
+lines_with zero text = []
+lines_with (suc fuel) [] = []
+lines_with (suc fuel) (b ∷ rest) = line_after (b ∷ rest) (first (is 10) (b ∷ rest)) (lines_with fuel)
+
+-- A line without its last `\n`, and without a `\r` before that.
+abbrev pub without_terminator : List ℕ → List ℕ
+without_terminator line =
+    cond (ltb 0 (length line) && eqb (get_or line (length line - 1) 0) 10)
+      (cond (ltb 1 (length line) && eqb (get_or line (length line - 2) 0) 13)
+        (take (length line - 2) line) (take (length line - 1) line))
+      line
+
+abbrev pub map_lines : List (List ℕ) → List (List ℕ)
+map_lines [] = []
+map_lines (line ∷ rest) = without_terminator line ∷ map_lines rest
+
+-- The bytes of each piece that a function gives as a list of slices.
+abbrev pub texts : List (RefValue (List ℕ)) → List (List ℕ)
+texts [] = []
+texts (piece ∷ rest) = piece.now ∷ texts rest
+
+-- ---- For the proofs
+
+-- Each place leaves room for the needle, after the end of the one before.
+abbrev pub Fits : (needle text : List ℕ) (from : ℕ) (places : List ℕ) → Type 0
+Fits needle text from [] = from ≤ length text
+Fits needle text from (p ∷ places) = (from ≤ p) × (p + length needle ≤ length text) × Fits needle text (p + length needle) places
+
+abbrev pub is_cont : ℕ → Bool
+is_cont b = eqb (b / 64) 2
+
+-- From `start` on, only continuation bytes follow; and `start` is four from the end, or the first byte, or no
+-- continuation byte.
+abbrev pub IsLastStart : (bytes : List ℕ) (start : ℕ) → Type 0
+IsLastStart bytes start =
+    (start < length bytes) × (length bytes ≤ start + 4)
+    × ((j : ℕ) → start < j → j < length bytes → is_cont (get_or bytes j 0) ≡ true)
+    × ((start + 4 ≡ length bytes) ⊎ ((start ≡ 0) ⊎ (is_cont (get_or bytes start 0) ≡ false)))

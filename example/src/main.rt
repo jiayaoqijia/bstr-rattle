@@ -1,0 +1,35 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Reads a few byte strings that are not all valid UTF-8, with a contract on the function that shows them.
+
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.bstr.specs use Lossy };
+ghost { from Rattle.core.specs.Text.Utf8 use encode_all };
+
+/// The text to show for some bytes: each bad sequence becomes U+FFFD, and the rest is kept.
+#[total]
+pub fn shown(bytes: &[u8]) -> String
+    ensures { (characters : List ℕ) × Lossy bytes.now characters × (result ≡ encode_all characters) }
+{
+    bstr::to_str_lossy(bytes)
+}
+
+#[unconfined]
+fn main() {
+    let name: &[u8] = b"caf\xc3\xa9 \xff\xfe log.txt";
+    println!("{}", shown(name));                                                  // café �� log.txt
+    println!("{:?}", bstr::decode_utf8(&name[3..]));                              // (Some('é'), 2)
+    println!("{:?}", bstr::decode_utf8(&name[6..]));                              // (None, 1)
+    println!("{:?}", bstr::decode_last_utf8(b"ab\xe2\x82"));                      // (None, 2)
+    println!("{:?}", bstr::find(name, b"log"));                                   // Some(9)
+    println!("{}", bstr::split_str(b"a,b,,c", b",").len());                       // 4
+    println!("{}", bstr::lines(b"one\r\ntwo\nthree").len());                      // 3
+    println!("{}", shown(bstr::trim(b" \t\xe3\x80\x80 padded \n")));              // padded
+    println!("{}", shown(&bstr::replace(b"a-b-c", b"-", b"+")));                  // a+b+c
+    match bstr::to_str(b"ok \xc3") {
+        Ok(_) => println!("UTF-8"),
+        Err(e) => println!("valid up to {}", e.valid_up_to()),                    // valid up to 3
+    }
+}

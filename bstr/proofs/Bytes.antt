@@ -1,0 +1,262 @@
+-- Copyright 2026 The bstr-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas about the definitions in `specs`, for the answers in `Lib.antt`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.bstr.specs use ascii_lower, ascii_upper
+from Rattle.bstr.specs.Bytes use finds, line_after, lines_with, map_lines, max1, replacen, texts, without_terminator, Decodes, IsLastStart, Lossy, ended, is_cont, lossy_char, step
+from Rattle.core.specs.Lemmas.Text.Utf8 use encode_length, first_once, last_once
+from Rattle.core.specs.Text.Str.Pattern use EndIs
+from Rattle.core.specs.Text.Utf8 use HasNo, IsFirst, IsLast, IsScalar, encode, encode_all
+from std.List use append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from native.List use drop-drop, drop_left, elements, get_or, take, take-append-drop
+from std.Path use subst
+from Rattle.memchr.specs use find, first, is, rfind, starts_with
+from RattleOwnership.References use RefValue
+from std.Bool use cond
+from native.Bool use ltb
+from Rattle.memchr.specs.Lemmas use find-some, first-some, rfind-some
+from native.List use drop, length, lengths
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub length-ascii_lower : (bytes : List ℕ) → length (ascii_lower bytes) ≡ length bytes
+length-ascii_lower [] = refl
+length-ascii_lower (b ∷ rest) = ap suc (length-ascii_lower rest)
+
+pub length-ascii_upper : (bytes : List ℕ) → length (ascii_upper bytes) ≡ length bytes
+length-ascii_upper [] = refl
+length-ascii_upper (b ∷ rest) = ap suc (length-ascii_upper rest)
+
+starts_len : (needle text : List ℕ) → starts_with needle text ≡ true → length needle ≤ length text
+starts_len [] _ _ = omega
+starts_len (x ∷ needle) [] never = absurd (grind only never)
+starts_len (x ∷ needle) (y ∷ text) starts =
+    let rest : starts_with needle text ≡ true = grind only starts in
+    omega only (starts_len needle text rest)
+
+pub too_short : (needle text : List ℕ) → length text < length needle → starts_with needle text ≡ false
+too_short needle text short = go (starts_with needle text) refl
+  where
+    go : (b : Bool) → starts_with needle text ≡ b → starts_with needle text ≡ false
+    go false e = e
+    go true e = absurd (omega only (short, starts_len needle text e))
+
+pub find_fits : (needle text : List ℕ) (p : ℕ) → find needle text ≡ some p → p + length needle ≤ length text
+find_fits needle text p found =
+    let it = find-some needle text p found in
+    grind only (it.0, starts_len needle (drop p text) it.1, lengths)
+
+pub rfind_fits : (needle text : List ℕ) (p : ℕ) → rfind needle text ≡ some p → p + length needle ≤ length text
+rfind_fits needle text p found =
+    let it = rfind-some needle text p found in
+    grind only (it.0, starts_len needle (drop p text) it.1, lengths)
+
+pub first_fits : (hit : ℕ → Bool) (text : List ℕ) (p : ℕ) → first hit text ≡ some p → p < length text
+first_fits hit text p found = (first-some hit text p found).0
+
+-- ---- Decoding one character after another
+
+pub drop_past : (n : ℕ) (l : List ℕ) → length l ≤ n → drop n l ≡ []
+drop_past zero [] _ = refl
+drop_past zero (x ∷ l) h = absurd (omega only h)
+drop_past (suc n) [] _ = refl
+drop_past (suc n) (x ∷ l) h = drop_past n l (omega only h)
+
+pub lossy_step : (bytes : List ℕ) (at : ℕ) (out : List ℕ) (found : Option ℕ) (len : ℕ)
+    → at < length bytes
+    → Decodes (drop at bytes) found len
+    → ((later : List ℕ) → Lossy (drop at bytes) later → Lossy bytes (out ++ later))
+    → (later : List ℕ) → Lossy (drop (at + len) bytes) later → Lossy bytes ((out ++ [ lossy_char found ]) ++ later)
+lossy_step bytes at out found len short decodes so_far later rest =
+    let nonempty : drop at bytes ≢ [] = λ e. absurd (grind only (short, ap length e, lengths)) in
+    let moved : drop len (drop at bytes) ≡ drop (at + len) bytes = drop-drop len at bytes in
+    let whole = so_far (lossy_char found ∷ later)
+        (step (drop at bytes) found len later nonempty decodes (subst (λ x. Lossy x later) (sym moved) rest)) in
+    subst (Lossy bytes) (sym (append_assoc out [ lossy_char found ] later)) whole
+
+pub lossy_end : (bytes : List ℕ) (at : ℕ) (out : List ℕ)
+    → length bytes ≤ at
+    → ((later : List ℕ) → Lossy (drop at bytes) later → Lossy bytes (out ++ later))
+    → Lossy bytes out
+lossy_end bytes at out past so_far =
+    let none_left : drop at bytes ≡ [] = drop_past at bytes past in
+    subst (Lossy bytes) (append-nil out) (so_far [] (subst (λ x. Lossy x []) (sym none_left) ended))
+
+pub encode_all_snoc : (characters : List ℕ) (c : ℕ)
+    → encode_all (characters ++ [ c ]) ≡ encode_all characters ++ encode c
+encode_all_snoc [] c = append-nil (encode c)
+encode_all_snoc (x ∷ characters) c =
+    ap (λ it. encode x ++ it) (encode_all_snoc characters c) ∙ sym (append_assoc (encode x) (encode_all characters) (encode c))
+
+-- ---- Where trimming stops
+
+pub no_first_empty : (c : ℕ) (rest : List ℕ) → IsFirst [] c rest → ⊥
+no_first_empty c rest first = absurd (grind only (ap length first.1, lengths, encode_length c))
+
+pub no_last_empty : (c : ℕ) (rest : List ℕ) → IsLast [] c rest → ⊥
+no_last_empty c rest last = absurd (grind only (ap length last.1, lengths, encode_length c))
+
+mod _ (test : ℕ → Bool) where
+  pub first_stop : {text : List ℕ} (c : ℕ) (left : List ℕ) → IsFirst text c left → test c ≡ false
+      → EndIs IsFirst (λ c. test c ≡ true) text none
+  first_stop c left first fails other rest again passes = cc only ((first_once c other left rest first again).0, fails, passes)
+
+  pub last_stop : {text : List ℕ} (c : ℕ) (left : List ℕ) → IsLast text c left → test c ≡ false
+      → EndIs IsLast (λ c. test c ≡ true) text none
+  last_stop c left last fails other rest again passes = cc only ((last_once c other left rest last again).0, fails, passes)
+
+  pub empty_first : EndIs IsFirst (λ c. test c ≡ true) [] none
+  empty_first c rest first _ = no_first_empty c rest first
+
+  pub empty_last : EndIs IsLast (λ c. test c ≡ true) [] none
+  empty_last c rest last _ = no_last_empty c rest last
+
+-- ---- The last character
+
+pub lead_byte : (c : ℕ) → IsScalar c → is_cont (get_or (encode c) 0 0) ≡ false
+lead_byte c s = grind only s
+
+pub tail_byte : (c j : ℕ) → IsScalar c → 0 < j → j < length (encode c) → is_cont (get_or (encode c) j 0) ≡ true
+tail_byte c zero _ pos _ = absurd (omega only pos)
+tail_byte c (suc zero) s _ short = grind only (s, short)
+tail_byte c (suc (suc zero)) s _ short = grind only (s, short)
+tail_byte c (suc (suc (suc zero))) s _ short = grind only (s, short)
+tail_byte c (suc (suc (suc (suc j)))) s _ short = absurd (omega only (short, (encode_length c).1))
+
+byte_after : (rest tail : List ℕ) (j : ℕ) → get_or (rest ++ tail) (length rest + j) 0 ≡ get_or tail j 0
+byte_after rest tail j = grind (elements, lengths)
+
+-- A last character starts where `IsLastStart` says.
+pub last_at : (bytes : List ℕ) (start c : ℕ) (rest : List ℕ) → IsLastStart bytes start → IsLast bytes c rest
+    → start ≡ length rest
+last_at bytes start c rest ls last =
+    let size : length bytes ≡ length rest + length (encode c) = grind only (ap length last.1, lengths) in
+    let at : (j : ℕ) → get_or bytes (length rest + j) 0 ≡ get_or (encode c) j 0 =
+        λ j. ap (λ b. get_or b (length rest + j) 0) last.1 ∙ byte_after rest (encode c) j in
+    let cases : (start < length rest) ⊎ ((start ≡ length rest) ⊎ (length rest < start)) = omega in
+    elim cases [
+      | inl before ↦
+          let cont = ls.2 (length rest) before (omega only (size, (encode_length c).0)) in
+          let zero_more : length rest ≡ length rest + 0 = omega in
+          let same : is_cont (get_or bytes (length rest) 0) ≡ is_cont (get_or (encode c) 0 0) =
+              ap (λ n. is_cont (get_or bytes n 0)) zero_more ∙ ap is_cont (at 0) in
+          absurd (cc only (cont, same, lead_byte c last.0))
+      | inr (inl same) ↦ same
+      | inr (inr after) ↦
+          let j = start - length rest in
+          let moved : length rest + j ≡ start = omega only after in
+          let tail : is_cont (get_or bytes start 0) ≡ true =
+              ap (λ n. is_cont (get_or bytes n 0)) (sym moved) ∙ ap is_cont (at j)
+              ∙ tail_byte c j last.0 (omega only after) (omega only (size, ls.0, moved)) in
+          elim ls.3 [
+            | inl four ↦ absurd (omega only (four, size, (encode_length c).1, after))
+            | inr (inl zero_at) ↦ absurd (omega only (zero_at, after))
+            | inr (inr not_cont) ↦ absurd (cc only (tail, not_cont))
+          ]
+    ]
+
+pub last_some : (bytes : List ℕ) (start c size : ℕ) → Decodes (drop start bytes) (some c) size
+    → start + size ≡ length bytes
+    → IsLast bytes c (take (length bytes - size) bytes)
+last_some bytes start c size dec total =
+    let gone : drop size (drop start bytes) ≡ [] = drop-drop size start bytes ∙ drop_past (start + size) bytes (omega only total) in
+    let tail : drop start bytes ≡ encode c = dec.0.1 ∙ ap (λ r. encode c ++ r) gone ∙ append-nil (encode c) in
+    let at : length bytes - size ≡ start = omega only total in
+    (dec.0.0, sym (take-append-drop start bytes) ∙ ap (λ r. take start bytes ++ r) tail
+      ∙ ap (λ n. take n bytes ++ encode c) (sym at))
+
+last_none_with : (bytes : List ℕ) (start c : ℕ) (rest : List ℕ) (size : ℕ) (found : Option ℕ)
+    → IsLast bytes c rest
+    → start ≡ length rest
+    → IsFirst (drop start bytes) c []
+    → Decodes (drop start bytes) found size
+    → (found ≡ none) ⊎ ((start + size ≡ length bytes) → ⊥)
+    → ⊥
+last_none_with bytes start c rest size none last here first dec why =
+    elim dec [
+      | inl e ↦ no_first_empty c [] (subst (λ x. IsFirst x c []) e.0 first)
+      | inr bad ↦ bad.1.0 c [] first
+    ]
+last_none_with bytes start c rest size (some other) last here first dec why =
+    let once = first_once other c (drop size (drop start bytes)) [] dec.0 first in
+    let total : start + size ≡ length bytes =
+        grind only (here, dec.1, ap (λ x. length (encode x)) once.0, ap length last.1, lengths) in
+    elim why [
+      | inl e ↦ absurd (cc only e)
+      | inr differs ↦ differs total
+    ]
+
+pub last_none : (bytes : List ℕ) (start : ℕ) (found : Option ℕ) (size : ℕ)
+    → IsLastStart bytes start
+    → Decodes (drop start bytes) found size
+    → (found ≡ none) ⊎ ((start + size ≡ length bytes) → ⊥)
+    → HasNo IsLast bytes
+last_none bytes start found size ls dec why c rest last =
+    let here : start ≡ length rest = last_at bytes start c rest ls last in
+    let dropped : drop start bytes ≡ encode c =
+        ap (λ n. drop n bytes) here ∙ ap (drop (length rest)) last.1 ∙ drop_left rest (encode c) in
+    let first : IsFirst (drop start bytes) c [] = (last.0, dropped ∙ sym (append-nil (encode c))) in
+    last_none_with bytes start c rest size found last here first dec why
+
+-- ---- Pieces
+
+pub texts-append : (out : List (RefValue (List ℕ))) (piece : RefValue (List ℕ))
+    → texts (out ++ [ piece ]) ≡ texts out ++ [ piece.now ]
+texts-append [] piece = refl
+texts-append (x ∷ out) piece = ap (λ r. x.now ∷ r) (texts-append out piece)
+
+pub map_lines-append : (xs ys : List (List ℕ)) → map_lines (xs ++ ys) ≡ map_lines xs ++ map_lines ys
+map_lines-append [] ys = refl
+map_lines-append (x ∷ xs) ys = ap (λ r. without_terminator x ∷ r) (map_lines-append xs ys)
+
+pub replacen_nil : (needle by text : List ℕ) (from count : ℕ) → replacen needle by text from count [] ≡ drop from text
+replacen_nil needle by text from zero = refl
+replacen_nil needle by text from (suc count) = refl
+
+pub finds_past : (fuel : ℕ) (needle text : List ℕ) (at : ℕ) → length text < at → finds (suc fuel) needle text at ≡ []
+finds_past fuel needle text at past = grind only (past)
+
+pub finds_none : (fuel : ℕ) (needle text : List ℕ) (at : ℕ) → at ≤ length text → find needle (drop at text) ≡ none
+    → finds (suc fuel) needle text at ≡ []
+finds_none fuel needle text at within missing = grind only (within, missing)
+
+pub finds_some : (fuel : ℕ) (needle text : List ℕ) (at p : ℕ) → at ≤ length text → find needle (drop at text) ≡ some p
+    → finds (suc fuel) needle text at ≡ (at + p) ∷ finds fuel needle text (at + p + max1 (length needle))
+finds_some fuel needle text at p within found = grind only (within, found)
+
+pub lines_step : (fuel : ℕ) (rest : List ℕ) → rest ≢ []
+    → lines_with (suc fuel) rest ≡ line_after rest (first (is 10) rest) (lines_with fuel)
+lines_step fuel [] full = absurd (full refl)
+lines_step fuel (b ∷ rest) _ = refl
+
+pub replacen_step : (needle by text : List ℕ) (from left q : ℕ) (places : List ℕ) → (left ≡ 0 → ⊥)
+    → replacen needle by text from left (q ∷ places)
+        ≡ drop from (take q text) ++ (by ++ replacen needle by text (q + length needle) (left - 1) places)
+replacen_step needle by text from zero q places nonzero = absurd (nonzero refl)
+replacen_step needle by text from (suc left) q places _ =
+    let back : suc left - 1 ≡ left = omega in
+    ap (λ n. drop from (take q text) ++ (by ++ replacen needle by text (q + length needle) n places)) (sym back)
+
+pub lines_nil : (fuel : ℕ) → lines_with fuel [] ≡ []
+lines_nil zero = refl
+lines_nil (suc fuel) = refl
+
+pub without_crlf : (line : List ℕ) → 1 < length line → get_or line (length line - 1) 0 ≡ 10
+    → get_or line (length line - 2) 0 ≡ 13 → without_terminator line ≡ take (length line - 2) line
+without_crlf line long lf cr = grind only (long, lf, cr)
+
+pub without_lf : (line : List ℕ) → 0 < length line → get_or line (length line - 1) 0 ≡ 10
+    → (length line ≤ 1) ⊎ (get_or line (length line - 2) 0 ≡ 13 → ⊥)
+    → without_terminator line ≡ take (length line - 1) line
+without_lf line long lf (inl short) = grind only (long, lf, short)
+without_lf line long lf (inr other) = grind only (long, lf, other)
+
+pub without_none : (line : List ℕ) → (length line ≤ 0) ⊎ (get_or line (length line - 1) 0 ≡ 10 → ⊥)
+    → without_terminator line ≡ line
+without_none line (inl empty) = grind only (empty)
+without_none line (inr other) = grind only (other)

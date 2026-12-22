@@ -1,0 +1,22 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Byte strings that are conventionally UTF-8, with the functions of the Rust crate `bstr`. The crate's methods on
+//! `[u8]` are functions here, which take the bytes first.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod ascii;
+mod search;
+mod split;
+mod trim;
+mod utf8;
+
+pub use ascii::{is_ascii, make_ascii_lowercase, make_ascii_uppercase, to_ascii_lowercase, to_ascii_uppercase};
+pub use search::{
+    contains_str, ends_with_str, find, find_byte, find_char, find_iter, rfind, rfind_byte, starts_with_str,
+};
+pub use split::{lines, lines_with_terminator, replace, replacen, rsplit_once_str, split_once_str, split_str};
+pub use trim::{trim, trim_end, trim_start};
+pub use utf8::{chars, decode_last_utf8, decode_utf8, is_utf8, to_str, to_str_lossy};
