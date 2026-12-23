@@ -6,7 +6,7 @@ license: GPL-3.0-only
 
 # bstr-rattle
 
-The functions of the Rust crate `bstr` 1.14.0 on `[u8]`, as plain functions that take the bytes first. Bytes needn't be
+The functions of the Rust crate `bstr` 1.14.0 on `[u8]`, as functions that take the bytes first and as methods. Bytes needn't be
 UTF-8: a fault is reported or becomes U+FFFD, and the rest is kept. Every contract is proved.
 
 ## Set up
@@ -44,13 +44,15 @@ bstr::lines(b"one\r\ntwo\n");                 // [b"one", b"two"]
 bstr::trim(b" \t x \n");                      // b"x"
 ```
 
-- **Functions, not methods**: write `bstr::find(text, needle)` for the crate's `text.find(needle)`.
+- **Functions and methods**: `bstr::find(text, needle)`, or with `use bstr::ByteSlice`, `text.find(needle)` on a
+  `&[u8]` or a `Vec<u8>`. The method has the function's contract, over the trait's ghost member `bytes_of`.
+- **`BStr` and `BString`**: `Display` is proved to write the text of `to_str_lossy`; `Debug` is tested against the crate.
 - **Many results come as a `Vec`**: `chars`, `find_iter`, `split_str`, `lines` and `lines_with_terminator`. There are
   no iterators.
 - `decode_utf8` gives `(None, 0)` for empty bytes, and otherwise a length of at least 1, so a loop that adds it goes on.
 - `to_str` returns Rattle's `Utf8Error`, with `valid_up_to()` and `error_len()`.
 - `trim` removes White_Space characters at both ends, and stops at a fault.
-- There is no `BString`, no Unicode case mapping, no graphemes or words, and no `fields`.
+- There is no `ByteVec`, no Unicode case mapping, no graphemes or words, and no `fields`.
 
 ## Prove with it
 

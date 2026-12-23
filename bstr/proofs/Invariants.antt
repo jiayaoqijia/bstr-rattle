@@ -4,8 +4,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from RattleGenerated.Prelude use ⊤
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌/◌
-from Rattle.bstr.crate.given use ascii-is_ascii-given, ascii-to_ascii_lowercase-given,
+from Rattle.bstr.crate.given use bstring-debug_text-given, ascii-is_ascii-given, ascii-to_ascii_lowercase-given,
     ascii-to_ascii_uppercase-given, search-find_iter-given, split-lines-given, split-lines_with_terminator-given,
     split-replacen-given, split-split_str-given, trim-trim_end-given, trim-trim_start-given, utf8-chars-given,
     utf8-last_start-given, utf8-to_str_lossy-given
@@ -111,4 +112,14 @@ trim-trim_end = record {
   loop-_round = λ now. (now._round-end ≡ length now.bytes.now) × (now._round ≤ now._round-end)
       × (length now.rest.now + now._round ≤ length now.bytes.now)
       × Strips (EndIs IsLast λ c. is_whitespace c ≡ true) drop_last now.bytes.now now.rest.now;
+}
+
+abbrev pub bstring-debug_text {𝓁} : bstring-debug_text-given {𝓁, _}
+bstring-debug_text = record {
+  loop-at = λ now. now.at ≤ length now.bytes.now;
+  loop-at-measure = λ now. length now.bytes - now.at;
+  loop-e = λ now. ⊤;
+  loop-e-else-c-lt128 = λ now. ⊤;
+  loop-k = λ now. (now.at < length now.bytes.now) × (now.at + now.k ≤ length now.bytes.now);
+  loop-k-measure = λ now. now.len - now.k;
 }

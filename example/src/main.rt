@@ -9,6 +9,8 @@ ghost { from Rattle.bstr.specs use Lossy };
 ghost { from Rattle.core.specs.Text.Utf8 use encode_all };
 
 /// The text to show for some bytes: each bad sequence becomes U+FFFD, and the rest is kept.
+use bstr::{BStr, BString, ByteSlice};
+
 #[total]
 pub fn shown(bytes: &[u8]) -> String
     ensures { (characters : List ℕ) × Lossy bytes.now characters × (result ≡ encode_all characters) }
@@ -32,4 +34,12 @@ fn main() {
         Ok(_) => println!("UTF-8"),
         Err(e) => println!("valid up to {}", e.valid_up_to()),                    // valid up to 3
     }
+
+    // The same functions as methods, and byte strings that show as text
+    let log: &[u8] = b"  warn: disk \xff full  ";
+    println!("{:?}", log.find(b"disk"));                                          // Some(8)
+    println!("{}", BStr::new(log.trim()));                                        // warn: disk � full
+    println!("{:?}", BStr::new(log.trim()));                                      // "warn: disk \xff full"
+    let owned = BString::new(b"say \"hi\"".to_vec());
+    println!("{} {:?}", owned, owned);                                            // say "hi" "say \"hi\""
 }

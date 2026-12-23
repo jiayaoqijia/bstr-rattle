@@ -26,6 +26,10 @@ and `replacen` give the pieces and the text defined from those places. `trim`, `
 Rattle's `TrimsStart` and `TrimsEnd` with `char::is_whitespace`: they remove whole White_Space characters, and stop at
 the first character that is not one or at a fault.
 
+**The methods and `Display` say the same.** The trait `ByteSlice` puts each function's contract on a method, over the
+ghost member `bytes_of`, and its impls for `&[u8]` and `Vec<u8>` are proved to meet them. `Display` of `BStr` and of
+`BString` states, through Rattle's `shows`, that a plain `{}` writes the text of `to_str_lossy`.
+
 **All of it ends, and nothing panics or overflows**, for every input. The crate is total.
 
 **Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the ones in
@@ -42,7 +46,8 @@ A program of yours that uses the library needs its own build, and gets its own p
 
 | Question | What there is instead |
 |:--|:--|
-| Are the definitions the crate's? | The vector test compares 30 answers in each of 20,000 cases with the crate's, among them bytes cut short, surrogates, overlong encodings and numbers above U+10FFFF |
+| Does `Debug` of `BStr` and `BString` spell the bytes as the crate does? | The vector test compares it in 20,000 cases. It has no contract beyond ending without a panic |
+| Are the definitions the crate's? | The vector test compares 32 answers in each of 20,000 cases with the crate's, among them bytes cut short, surrogates, overlong encodings and numbers above U+10FFFF |
 | How many bytes does `decode_last_utf8` drop for a fault at the end? | The contract allows one to three, and says that no character ends the bytes. The number is tested |
 | Is Rattle's `char::is_whitespace` the property White_Space that the crate trims by? | The tests trim around U+0085, U+00A0, U+1680, U+2028 and U+3000, and leave U+200B and U+FEFF |
 | Is it fast? | [Benchmarks](README.md#benchmarks), and nothing is proved |

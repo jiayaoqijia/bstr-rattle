@@ -1,0 +1,149 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! `BString` and `BStr`, byte strings that show as text. `Display` writes the bytes as text, with U+FFFD for each
+//! fault, and `Debug` writes them quoted, with each invalid byte as `\xNN`, as the crate does.
+
+use crate::utf8;
+use std::fmt::{self, Debug, Display, Formatter};
+use std::string::String;
+use std::vec::Vec;
+
+/// Bytes that are owned. The crate's `BString`.
+#[derive(Clone, Drop, PartialEq)]
+pub struct BString {
+    bytes: Vec<u8>,
+}
+
+/// Bytes that are borrowed. The crate's `BStr`, which is unsized there: here it holds the slice.
+#[derive(Clone, Copy, PartialEq)]
+pub struct BStr<'a> {
+    bytes: &'a [u8],
+}
+
+impl BString {
+    pub fn new(bytes: Vec<u8>) -> BString
+        ensures { result.bytes ≡ bytes }
+    {
+        BString { bytes }
+    }
+
+    pub fn as_bytes(&self) -> &[u8]
+        ensures { result.now ≡ self.now.bytes }
+    {
+        self.bytes.as_slice()
+    }
+
+    pub fn into_vec(self) -> Vec<u8>
+        ensures { result ≡ self.bytes }
+    {
+        self.bytes
+    }
+
+    pub fn as_bstr(&self) -> BStr<'_>
+        ensures { result.bytes.now ≡ self.now.bytes }
+    {
+        BStr { bytes: self.bytes.as_slice() }
+    }
+}
+
+impl<'a> BStr<'a> {
+    pub fn new(bytes: &'a [u8]) -> BStr<'a>
+        ensures { result.bytes.now ≡ bytes.now }
+    {
+        BStr { bytes }
+    }
+
+    pub fn as_bytes(&self) -> &'a [u8]
+        ensures { result.now ≡ self.now.bytes.now }
+    {
+        self.bytes
+    }
+}
+
+impl Display for BStr<'_> {
+    ghost shows = {
+        λ s. Some λ out. (characters : List ℕ) × specs.Lossy s.bytes.now characters
+            × (out ≡ specs.utf8.encode_all characters)
+    };
+
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let text = utf8::to_str_lossy(self.bytes);
+        f.write_str(text.as_str())
+    }
+}
+
+impl Display for BString {
+    ghost shows = {
+        λ s. Some λ out. (characters : List ℕ) × specs.Lossy s.bytes characters
+            × (out ≡ specs.utf8.encode_all characters)
+    };
+
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let text = utf8::to_str_lossy(self.bytes.as_slice());
+        f.write_str(text.as_str())
+    }
+}
+
+impl Debug for BStr<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let text = debug_text(self.bytes);
+        f.write_str(text.as_str())
+    }
+}
+
+impl Debug for BString {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let text = debug_text(self.bytes.as_slice());
+        f.write_str(text.as_str())
+    }
+}
+
+/// The text that `Debug` writes, as the crate spells it: in quotes, `\0` for a zero byte, the ASCII escapes for the
+/// other ASCII bytes, `\xNN` for each byte of a fault, and `char::escape_debug` for the other characters.
+pub fn debug_text(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    out.push('"');
+    let mut at = 0;
+    while at < bytes.len() {
+        let (found, len) = utf8::decode_utf8(&bytes[at..]);
+        match found {
+            Some(c) => {
+                if c == '\0' {
+                    out.push_str("\\0");
+                } else if (c as u32) < 0x80 {
+                    for e in (c as u8).escape_ascii() {
+                        out.push(e as char);
+                    }
+                } else {
+                    for e in c.escape_debug() {
+                        out.push(e);
+                    }
+                }
+            }
+            None => {
+                let mut k = 0;
+                while k < len && at + k < bytes.len() {
+                    push_hex(&mut out, bytes[at + k]);
+                    k += 1;
+                }
+            }
+        }
+        at += len;
+    }
+    out.push('"');
+    out
+}
+
+/// `\x` and the byte in two lower-case hex digits.
+fn push_hex(out: &mut String, b: u8) {
+    out.push_str("\\x");
+    out.push(hex_digit(b / 16));
+    out.push(hex_digit(b % 16));
+}
+
+fn hex_digit(d: u8) -> char
+    requires { d < 16 }
+{
+    if d < 10 { (b'0' + d) as char } else { (b'a' + (d - 10)) as char }
+}

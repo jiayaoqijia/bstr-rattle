@@ -4,6 +4,8 @@
 // Reads the file named on the command line, which tests/oracle wrote, and compares each answer. The first lines of
 // tests/oracle say how to read it.
 
+use bstr::{BStr, BString, ByteSlice};
+
 struct Reader<'a> {
     data: &'a [u8],
     at: usize,
@@ -152,7 +154,7 @@ fn check(data: &[u8], from: usize) -> usize {
         }
     }
     let lossy = r.bytes();
-    if bstr::to_str_lossy(t).as_bytes() != lossy.as_slice() {
+    if t.to_str_lossy().as_bytes() != lossy.as_slice() {
         return 5;
     }
     let chars = bstr::chars(t);
@@ -164,10 +166,10 @@ fn check(data: &[u8], from: usize) -> usize {
         return 6;
     }
     let byte = if needle.len() > 0 { needle[0] } else { b'a' };
-    if bstr::find(t, &needle) != r.place() {
+    if t.find(&needle) != r.place() {
         return 7;
     }
-    if bstr::rfind(t, &needle) != r.place() {
+    if text.rfind(&needle) != r.place() {
         return 8;
     }
     if bstr::find_byte(t, byte) != r.place() {
@@ -179,7 +181,7 @@ fn check(data: &[u8], from: usize) -> usize {
     if bstr::find_char(t, ch) != r.place() {
         return 11;
     }
-    if bstr::contains_str(t, &needle) != (r.number() == 1) {
+    if t.contains_str(&needle) != (r.number() == 1) {
         return 12;
     }
     if bstr::starts_with_str(t, &needle) != (r.number() == 1) {
@@ -198,10 +200,10 @@ fn check(data: &[u8], from: usize) -> usize {
             return 15;
         }
     }
-    if !same_pieces(&bstr::split_str(t, &needle), &r.pieces()) {
+    if !same_pieces(&t.split_str(&needle), &r.pieces()) {
         return 16;
     }
-    if !same_pieces(&bstr::lines(t), &r.pieces()) {
+    if !same_pieces(&text.lines(), &r.pieces()) {
         return 17;
     }
     if !same_pieces(&bstr::lines_with_terminator(t), &r.pieces()) {
@@ -213,19 +215,19 @@ fn check(data: &[u8], from: usize) -> usize {
     if !same_pair(bstr::rsplit_once_str(t, &needle), r.pair()) {
         return 20;
     }
-    if bstr::replace(t, &needle, &by) != r.bytes() {
+    if t.replace(&needle, &by) != r.bytes() {
         return 21;
     }
     if bstr::replacen(t, &needle, &by, count) != r.bytes() {
         return 22;
     }
-    if bstr::trim(t) != r.bytes().as_slice() {
+    if t.trim() != r.bytes().as_slice() {
         return 23;
     }
     if bstr::trim_start(t) != r.bytes().as_slice() {
         return 24;
     }
-    if bstr::trim_end(t) != r.bytes().as_slice() {
+    if text.trim_end() != r.bytes().as_slice() {
         return 25;
     }
     let lower = r.bytes();
@@ -248,6 +250,22 @@ fn check(data: &[u8], from: usize) -> usize {
     }
     if bstr::is_ascii(t) != (r.number() == 1) {
         return 30;
+    }
+    let shown = format!("{}", BStr::new(t));
+    if shown.as_bytes() != r.bytes().as_slice() {
+        return 31;
+    }
+    let quoted = format!("{:?}", BStr::new(t));
+    if quoted.as_bytes() != r.bytes().as_slice() {
+        return 32;
+    }
+    let owned = format!("{}", BString::new(text.clone()));
+    if owned.as_bytes() != shown.as_bytes() {
+        return 33;
+    }
+    let owned_quoted = format!("{:?}", BString::new(text.clone()));
+    if owned_quoted.as_bytes() != quoted.as_bytes() {
+        return 34;
     }
     0
 }
