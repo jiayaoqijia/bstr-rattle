@@ -47,8 +47,12 @@
 > [!IMPORTANT]
 > **Tested, but not proved:** that the definitions in [`bstr/specs`](bstr/specs) describe what the crate does, for
 > example how many bytes `decode_utf8` reports for a fault. Each function is proved to meet its definition.
-> **Missing:** `BString` and `BStr`, the methods on `[u8]` (here they are functions), Unicode case mapping, graphemes,
-> words and sentences, `fields`, `escape_bytes` and the `io` module. The [whole list](#what-is-missing) is below.
+> **Only tested:** `Debug` of `BStr` and `BString`, which spells the bytes as the crate does.
+> **Missing:** `ByteVec`, Unicode case mapping, graphemes, words and sentences, `fields`, `escape_bytes` and the `io`
+> module. The [whole list](#what-is-missing) is below.
+> **Limits:** `ByteSlice` is implemented for `&[u8]` and `Vec<u8>`, since Rattle takes no impl for the unsized `[u8]`,
+> and `BStr` holds a slice instead of being one. `Display` ignores width and fill. The contracts of `Display` say what
+> a plain `{}` writes.
 
 File names, logs and network input are often UTF-8 with a few bytes that are not. `bstr` reads such bytes as text
 without failing: a bad sequence becomes U+FFFD, or is skipped, and the rest is kept. Here each of those functions has a
@@ -56,6 +60,8 @@ contract that says exactly what it gives, from the rules of UTF-8 and the Unicod
 contract is proved for every input.
 
 ```rust
+use bstr::{BStr, BString, ByteSlice};
+
 let name: &[u8] = b"caf\xc3\xa9 \xff\xfe log.txt";
 println!("{}", shown(name));                                                  // café �� log.txt
 println!("{:?}", bstr::decode_utf8(&name[3..]));                              // (Some('é'), 2)
@@ -66,6 +72,18 @@ println!("{}", bstr::split_str(b"a,b,,c", b",").len());                       //
 println!("{}", bstr::lines(b"one\r\ntwo\nthree").len());                      // 3
 println!("{}", shown(bstr::trim(b" \t\xe3\x80\x80 padded \n")));              // padded
 println!("{}", shown(&bstr::replace(b"a-b-c", b"-", b"+")));                  // a+b+c
+match bstr::to_str(b"ok \xc3") {
+    Ok(_) => println!("UTF-8"),
+    Err(e) => println!("valid up to {}", e.valid_up_to()),                    // valid up to 3
+}
+
+// The same functions as methods, and byte strings that show as text
+let log: &[u8] = b"  warn: disk \xff full  ";
+println!("{:?}", log.find(b"disk"));                                          // Some(8)
+println!("{}", BStr::new(log.trim()));                                        // warn: disk � full
+println!("{:?}", BStr::new(log.trim()));                                      // "warn: disk \xff full"
+let owned = BString::new(b"say \"hi\"".to_vec());
+println!("{} {:?}", owned, owned);                                            // say "hi" "say \"hi\""
 ```
 
 `shown` is `to_str_lossy` with a contract of its own, in [`example`](example/src/main.rt).
@@ -77,8 +95,11 @@ println!("{}", shown(&bstr::replace(b"a-b-c", b"-", b"+")));                  //
 | `find`, `rfind`, `find_iter`, `find_byte`, `find_char` and the tests of prefix, suffix and content give the places that the definition of a match gives | **Proved**, for all bytes and needles |
 | `split_str`, `split_once_str`, `lines`, `replace` and `replacen` give the pieces and the text that their definitions give | **Proved**, for all bytes |
 | `trim`, `trim_start` and `trim_end` remove the White_Space characters at the ends, and stop at a fault | **Proved**, for all bytes |
+| The methods of `ByteSlice` on `&[u8]` and `Vec<u8>` have the contracts of the functions | **Proved**, for all bytes |
+| `Display` of `BStr` and `BString` writes the text of `to_str_lossy` | **Proved**, for all bytes |
+| `Debug` of `BStr` and `BString` writes the bytes quoted and escaped as the crate does | **Tested** |
 | Nothing panics or overflows, and every call ends | **Proved**, for every input |
-| It gives the answers of the Rust crate in 20,000 cases, 30 answers each | **Tested** |
+| It gives the answers of the Rust crate in 20,000 cases, 32 answers each | **Tested** |
 | `is_utf8` and trimming were faster than the crate here, and the rest took 1.3 to 3 times as long | **Measured**, on one machine |
 
 Rattle's standard library has `str::from_utf8`, but not these functions for bytes that are only mostly UTF-8.
@@ -94,6 +115,8 @@ Rattle's standard library has `str::from_utf8`, but not these functions for byte
 - **Cutting**: `split_str`, `split_once_str`, `rsplit_once_str`, `lines`, `lines_with_terminator`, `replace`,
   `replacen`.
 - **Trimming** by the Unicode property White_Space, and ASCII case.
+- **Methods**: the trait `ByteSlice`, with each function above as a method, for `&[u8]` and `Vec<u8>`.
+- **Byte strings that show as text**: `BString` and `BStr`, with `Display` and `Debug` as in the crate.
 
 ## Quickstart
 
@@ -207,6 +230,8 @@ flowchart LR
 | `replace`, `replacen` | The text with the replacement at those places, at most `count` of them |
 | `trim`, `trim_start`, `trim_end` | Rattle's `TrimsStart` and `TrimsEnd` with `char::is_whitespace`: White_Space characters are removed, and the next character or a fault stops it |
 | `to_ascii_lowercase`, `to_ascii_uppercase`, `make_ascii_*`, `is_ascii` | The bytes with `A` to `Z` or `a` to `z` changed, and whether all are below 128 |
+| `ByteSlice`'s methods | The contract of the function of the same name, over the trait's ghost member `bytes_of`, which is the slice for `&[u8]` and the vector for `Vec<u8>` |
+| `Display` for `BStr` and `BString` | `shows`: what `{}` writes is the UTF-8 of the characters of `Lossy`, the text of `to_str_lossy` |
 
 Everything in the library ends, and nothing panics or overflows, for every input.
 
@@ -237,7 +262,7 @@ Lines, without comments and blank ones, in `bstr`:
 
 | Code | Contracts and specification | Proofs |
 |--:|--:|--:|
-| 375 | 176 | 680 |
+| 678 | 248 | 690 |
 
 The `memchr` package beside it, which `find` and its kin call, was copied with its proofs from
 [memchr-rattle](https://github.com/jiayaoqijia/memchr-rattle), and is not counted.
@@ -269,6 +294,15 @@ the last character would start, then decodes forward from there.
 **Search** uses the `memchr` package, as the crate uses the `memchr` crate. `find_iter` asks for the next match after
 each one, and `split_str` and `replacen` cut and join at those places.
 
+**Methods** come from the trait `ByteSlice`. Its contracts are on the trait, over a ghost member `bytes_of`, so an
+impl can't change them, and each impl only calls the function. The crate implements it for `[u8]`; Rattle takes no
+impl for a type without a size, so here it is for `&[u8]` and for `Vec<u8>`, which a call such as `text.find(b"x")`
+reaches either way.
+
+**`BString` and `BStr`** hold bytes. `Display` writes the text of `to_str_lossy`, which is proved, and `Debug` follows
+the crate: quotes, `\0`, the ASCII escapes, `\xNN` for each byte of a fault, and `char::escape_debug` for the rest.
+That spelling is tested against the crate, not proved.
+
 **Results are vectors.** The crate gives iterators; here `chars`, `find_iter`, `split_str` and `lines` give a `Vec`,
 which a proof can name as a whole.
 
@@ -281,12 +315,16 @@ which a proof can name as a whole.
 | Cutting | `split_str`, `split_once_str`, `rsplit_once_str`, `lines`, `lines_with_terminator`, `replace`, `replacen` |
 | Trimming | `trim`, `trim_start`, `trim_end` |
 | ASCII | `to_ascii_lowercase`, `to_ascii_uppercase`, `make_ascii_lowercase`, `make_ascii_uppercase`, `is_ascii` |
+| Methods | `ByteSlice` for `&[u8]` and `Vec<u8>`: `as_bytes` and each function above but the decoders and `make_ascii_*` |
+| Byte strings | `BString::new`, `as_bytes`, `into_vec`, `as_bstr`; `BStr::new`, `as_bytes`; `Display` and `Debug` for both, and `debug_text` |
 
-Each takes the bytes first: `bstr::find(text, b"x")` for the crate's `text.find("x")`.
+Each function takes the bytes first, `bstr::find(text, b"x")`, and the method `text.find(b"x")` is the same.
 
 ### What is missing
 
-- `BString`, `BStr`, `ByteSlice` and `ByteVec`, and with them `Display`, `Debug` and the method syntax.
+- `ByteVec`, the impl of `ByteSlice` for `[u8]` itself, and `BStr` as an unsized type. `make_ascii_*` are functions
+  only, since `&[u8]` can't be changed in place.
+- Width and fill in `Display`.
 - Unicode case mapping (`to_lowercase`, `to_uppercase`), graphemes, words and sentences, and `fields`.
 - `char_indices`, `utf8_chunks`, the reverse iterators such as `rsplit_str` and `rfind_iter`, `splitn_str`,
   `trim_with` and the other forms that take a closure.
@@ -338,17 +376,20 @@ The proved program replays 20,000 cases, and compares each with what the Rust cr
 up to 40 pieces, a needle, a replacement, a count and a character. The pieces are ASCII, the line ends `\n`, `\r\n` and
 `\r`, White_Space characters such as U+0085, U+00A0, U+1680, U+2028 and U+3000, characters that are not White_Space
 such as U+200B and U+FEFF, letters of two to four bytes, and bad bytes: a lone continuation byte, `\xff`, a character
-cut short after one, two or three bytes, an encoded surrogate, an overlong encoding and a number above U+10FFFF.
+cut short after one, two or three bytes, an encoded surrogate, an overlong encoding and a number above U+10FFFF. For
+`Debug` there are also quotes, `\`, DEL, ESC, a combining accent, U+00AD, U+FFFD itself, a private-use character and
+U+10FFFF.
 
-Each case compares 30 answers: both decodings, `is_utf8`, `to_str` with its fault, `to_str_lossy` and `chars`, the five
+Each case compares 32 answers: both decodings, `is_utf8`, `to_str` with its fault, `to_str_lossy` and `chars`, the five
 searches and the three tests, `find_iter`, `split_str`, `lines`, `lines_with_terminator`, `split_once_str`,
-`rsplit_once_str`, `replace`, `replacen`, the three trims, ASCII case both ways and in place, and `is_ascii`. All 20,000
-agree.
+`rsplit_once_str`, `replace`, `replacen`, the three trims, ASCII case both ways and in place, `is_ascii`, and what `Display` and `Debug`
+of `BStr` write. Some of the answers go through the methods of `ByteSlice`, on the slice and on the vector. All
+20,000 agree.
 
 The [quickstart](#quickstart) has the commands.
 
 <details>
-<summary><b>Twenty-two planted bugs, one or more in each function: the build refused all of them</b></summary>
+<summary><b>Thirty-two planted bugs: the build refused the thirty in proved parts, and the tests found the other two</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time, and the
 build refused each of them:
@@ -374,6 +415,17 @@ build refused each of them:
 - ASCII lowercase adds 31 instead of 32
 - ASCII uppercase leaves `z`
 - `is_ascii` says no to byte 127
+- the method `find` on a slice looks from the end
+- the method `trim` on a vector trims only the start
+- the method `replace` on a slice replaces only the first match
+- the method `lines` on a vector keeps the line ends
+- the method `as_bytes` on a vector gives no bytes
+- `Display` of `BStr` leaves out the first byte
+- `Display` of `BString` writes the text twice
+- `BStr::new` holds no bytes
+
+The build accepts two bugs in `Debug`, which no contract speaks of, and the vector test finds each: hex digits in
+upper case (11,179 cases fail), and an invalid byte shown as U+FFFD (11,730 fail).
 
 </details>
 
@@ -403,10 +455,10 @@ of bytes at once. `bazel run //bench` and `cargo run --release` in `bench/rust` 
 The tests say so for 20,000 cases. The proofs say that each function does what its definition in `specs` says; that
 the definitions are the crate's is tested, not proved.
 
-### Why functions, and not methods on `[u8]`?
+### Are there methods on `[u8]`?
 
-The crate's methods come from extension traits on `[u8]` and `Vec<u8>`. Here they are plain functions that take the
-bytes first, so each contract sits on one function. The names are the crate's.
+On `&[u8]` and `Vec<u8>`, through `ByteSlice`, as in the crate; `use bstr::ByteSlice` brings them in. Each is the
+function of the same name, which takes the bytes first, and has its contract.
 
 ### Can I use it from Rust or C?
 

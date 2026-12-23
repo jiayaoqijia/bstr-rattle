@@ -1,0 +1,380 @@
+// Copyright 2026 The bstr-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The trait `ByteSlice`, as in the crate: the functions of this library as methods, on `&[u8]` and on `Vec<u8>`.
+//! Each contract is on the trait, over the ghost member `bytes_of`, the bytes that a value stands for, and is the
+//! contract of the function of the same name. Rattle takes no impl for `[u8]` itself, which has no size.
+
+use crate::{ascii, search, split, trim, utf8};
+use std::str::Utf8Error;
+use std::string::String;
+use std::vec::Vec;
+
+pub trait ByteSlice {
+    ghost bytes_of: { Self → List ℕ };
+
+    /// The bytes themselves.
+    fn as_bytes(&self) -> &[u8]
+        ensures { result.now ≡ bytes_of self.now };
+
+    /// The first place of the needle in the bytes. An empty needle is at 0.
+    fn find(&self, needle: &[u8]) -> Option<usize>
+        ensures { result ≡ specs.find needle.now (bytes_of self.now) };
+
+    /// The last place of the needle. An empty needle is at the end.
+    fn rfind(&self, needle: &[u8]) -> Option<usize>
+        ensures { result ≡ specs.rfind needle.now (bytes_of self.now) };
+
+    fn find_byte(&self, byte: u8) -> Option<usize>
+        ensures { result ≡ specs.first (specs.is byte) (bytes_of self.now) };
+
+    fn rfind_byte(&self, byte: u8) -> Option<usize>
+        ensures { result ≡ specs.last (specs.is byte) (bytes_of self.now) };
+
+    /// The first place of the character's UTF-8 encoding.
+    fn find_char(&self, c: char) -> Option<usize>
+        ensures { result ≡ specs.find (specs.utf8.encode c) (bytes_of self.now) };
+
+    fn contains_str(&self, needle: &[u8]) -> bool
+        ensures { result ≡ true ↔ ((i : ℕ) × (specs.find needle.now (bytes_of self.now) ≡ Some i)) };
+
+    fn starts_with_str(&self, prefix: &[u8]) -> bool
+        ensures { result ≡ specs.starts_with prefix.now (bytes_of self.now) };
+
+    fn ends_with_str(&self, suffix: &[u8]) -> bool
+        ensures { result ≡ specs.ends_with suffix.now (bytes_of self.now) };
+
+    /// The places of the needle, left to right and without overlap. After a match the search goes on at its end, or one
+    /// byte on for an empty needle, which is at every place.
+    fn find_iter(&self, needle: &[u8]) -> Vec<usize>
+        ensures { result ≡ specs.finds (length (bytes_of self.now) + 1) needle.now (bytes_of self.now) 0 };
+
+    /// The pieces between the places of the separator, as `find_iter` gives them. There is always one more piece than
+    /// places, so an empty text gives one empty piece, and an empty separator a piece for each byte, with an empty one
+    /// at each end.
+    fn split_str(&self, sep: &[u8]) -> Vec<&[u8]>
+        ensures {
+            specs.texts result
+              ≡ specs.cut sep.now (bytes_of self.now) 0
+                  (specs.finds (length (bytes_of self.now) + 1) sep.now (bytes_of self.now) 0)
+        };
+
+    /// The bytes before the first separator and after it.
+    fn split_once_str(&self, sep: &[u8]) -> Option<(&[u8], &[u8])>
+        ensures {
+            elim (specs.find sep.now (bytes_of self.now)) [
+              | None ↦ result ≡ None
+              | Some p ↦ (pair : _) × (result ≡ Some pair)
+                  × (pair.0.now ≡ take p (bytes_of self.now))
+                  × (pair.1.now ≡ drop (p + length sep.now) (bytes_of self.now))
+            ]
+        };
+
+    /// The bytes before the last separator and after it.
+    fn rsplit_once_str(&self, sep: &[u8]) -> Option<(&[u8], &[u8])>
+        ensures {
+            elim (specs.rfind sep.now (bytes_of self.now)) [
+              | None ↦ result ≡ None
+              | Some p ↦ (pair : _) × (result ≡ Some pair)
+                  × (pair.0.now ≡ take p (bytes_of self.now))
+                  × (pair.1.now ≡ drop (p + length sep.now) (bytes_of self.now))
+            ]
+        };
+
+    /// The lines, each with its `\n` if it has one. A text that ends with `\n` has no empty line after it.
+    fn lines_with_terminator(&self) -> Vec<&[u8]>
+        ensures { specs.texts result ≡ specs.lines_with (length (bytes_of self.now)) (bytes_of self.now) };
+
+    /// The lines, without their `\n` or `\r\n`.
+    fn lines(&self) -> Vec<&[u8]>
+        ensures {
+            specs.texts result ≡ specs.map_lines (specs.lines_with (length (bytes_of self.now)) (bytes_of self.now))
+        };
+
+    /// The bytes with the first `count` places of the needle replaced. An empty needle is at every place.
+    fn replacen(&self, needle: &[u8], by: &[u8], count: usize) -> Vec<u8>
+        ensures {
+            result ≡ specs.replacen needle.now by.now (bytes_of self.now) 0 count
+                (specs.finds (length (bytes_of self.now) + 1) needle.now (bytes_of self.now) 0)
+        };
+
+    /// The bytes with every place of the needle replaced.
+    fn replace(&self, needle: &[u8], by: &[u8]) -> Vec<u8>
+        ensures { result ≡ specs.replace needle.now by.now (bytes_of self.now) };
+
+    /// The bytes without the whitespace characters at their start.
+    fn trim_start(&self) -> &[u8]
+        ensures { specs.pattern.TrimsStart specs.char.is_whitespace (bytes_of self.now) result.now };
+
+    /// The bytes without the whitespace characters at their end.
+    fn trim_end(&self) -> &[u8]
+        ensures { specs.pattern.TrimsEnd specs.char.is_whitespace (bytes_of self.now) result.now };
+
+    /// The bytes without whitespace at either end.
+    fn trim(&self) -> &[u8]
+        ensures { specs.pattern.Trims specs.char.is_whitespace (bytes_of self.now) result.now };
+
+    /// Whether the bytes are UTF-8.
+    fn is_utf8(&self) -> bool
+        ensures yes { result ≡ true → specs.utf8.IsUtf8 (bytes_of self.now) }
+        ensures no { result ≡ false → ¬ (specs.utf8.IsUtf8 (bytes_of self.now)) };
+
+    /// The bytes as text if they are UTF-8, or else where the fault is.
+    fn to_str(&self) -> Result<&str, Utf8Error>
+        ensures {
+            elim result [
+              | Ok text ↦ specs.utf8.IsUtf8 (bytes_of self.now) × (text.now ≡ (bytes_of self.now))
+              | Err _ ↦ ¬ (specs.utf8.IsUtf8 (bytes_of self.now))
+            ]
+        }
+        ensures locates {
+            elim result [
+              | Ok _ ↦ ⊤
+              | Err error ↦ specs.utf8_error.IsError (bytes_of self.now) error.valid_up_to error.error_len
+            ]
+        };
+
+    /// The characters, with U+FFFD for each fault.
+    fn chars(&self) -> Vec<char>
+        ensures { specs.Lossy (bytes_of self.now) result };
+
+    /// The bytes as text, with U+FFFD for each fault.
+    fn to_str_lossy(&self) -> String
+        ensures {
+            (characters : List ℕ) × specs.Lossy (bytes_of self.now) characters
+              × (result ≡ specs.utf8.encode_all characters)
+        };
+
+    fn to_ascii_lowercase(&self) -> Vec<u8>
+        ensures { result ≡ specs.ascii_lower (bytes_of self.now) };
+
+    fn to_ascii_uppercase(&self) -> Vec<u8>
+        ensures { result ≡ specs.ascii_upper (bytes_of self.now) };
+
+    fn is_ascii(&self) -> bool
+        ensures { result ≡ specs.is_ascii (bytes_of self.now) };
+}
+
+impl ByteSlice for &[u8] {
+    ghost bytes_of = { λ s. s.now };
+
+    fn as_bytes(&self) -> &[u8] {
+        *self
+    }
+
+    fn find(&self, needle: &[u8]) -> Option<usize> {
+        search::find(*self, needle)
+    }
+
+    fn rfind(&self, needle: &[u8]) -> Option<usize> {
+        search::rfind(*self, needle)
+    }
+
+    fn find_byte(&self, byte: u8) -> Option<usize> {
+        search::find_byte(*self, byte)
+    }
+
+    fn rfind_byte(&self, byte: u8) -> Option<usize> {
+        search::rfind_byte(*self, byte)
+    }
+
+    fn find_char(&self, c: char) -> Option<usize> {
+        search::find_char(*self, c)
+    }
+
+    fn contains_str(&self, needle: &[u8]) -> bool {
+        search::contains_str(*self, needle)
+    }
+
+    fn starts_with_str(&self, prefix: &[u8]) -> bool {
+        search::starts_with_str(*self, prefix)
+    }
+
+    fn ends_with_str(&self, suffix: &[u8]) -> bool {
+        search::ends_with_str(*self, suffix)
+    }
+
+    fn find_iter(&self, needle: &[u8]) -> Vec<usize> {
+        search::find_iter(*self, needle)
+    }
+
+    fn split_str(&self, sep: &[u8]) -> Vec<&[u8]> {
+        split::split_str(*self, sep)
+    }
+
+    fn split_once_str(&self, sep: &[u8]) -> Option<(&[u8], &[u8])> {
+        split::split_once_str(*self, sep)
+    }
+
+    fn rsplit_once_str(&self, sep: &[u8]) -> Option<(&[u8], &[u8])> {
+        split::rsplit_once_str(*self, sep)
+    }
+
+    fn lines_with_terminator(&self) -> Vec<&[u8]> {
+        split::lines_with_terminator(*self)
+    }
+
+    fn lines(&self) -> Vec<&[u8]> {
+        split::lines(*self)
+    }
+
+    fn replacen(&self, needle: &[u8], by: &[u8], count: usize) -> Vec<u8> {
+        split::replacen(*self, needle, by, count)
+    }
+
+    fn replace(&self, needle: &[u8], by: &[u8]) -> Vec<u8> {
+        split::replace(*self, needle, by)
+    }
+
+    fn trim_start(&self) -> &[u8] {
+        trim::trim_start(*self)
+    }
+
+    fn trim_end(&self) -> &[u8] {
+        trim::trim_end(*self)
+    }
+
+    fn trim(&self) -> &[u8] {
+        trim::trim(*self)
+    }
+
+    fn is_utf8(&self) -> bool {
+        utf8::is_utf8(*self)
+    }
+
+    fn to_str(&self) -> Result<&str, Utf8Error> {
+        utf8::to_str(*self)
+    }
+
+    fn chars(&self) -> Vec<char> {
+        utf8::chars(*self)
+    }
+
+    fn to_str_lossy(&self) -> String {
+        utf8::to_str_lossy(*self)
+    }
+
+    fn to_ascii_lowercase(&self) -> Vec<u8> {
+        ascii::to_ascii_lowercase(*self)
+    }
+
+    fn to_ascii_uppercase(&self) -> Vec<u8> {
+        ascii::to_ascii_uppercase(*self)
+    }
+
+    fn is_ascii(&self) -> bool {
+        ascii::is_ascii(*self)
+    }
+}
+
+impl ByteSlice for Vec<u8> {
+    ghost bytes_of = { λ v. v };
+
+    fn as_bytes(&self) -> &[u8] {
+        self.as_slice()
+    }
+
+    fn find(&self, needle: &[u8]) -> Option<usize> {
+        search::find(self.as_slice(), needle)
+    }
+
+    fn rfind(&self, needle: &[u8]) -> Option<usize> {
+        search::rfind(self.as_slice(), needle)
+    }
+
+    fn find_byte(&self, byte: u8) -> Option<usize> {
+        search::find_byte(self.as_slice(), byte)
+    }
+
+    fn rfind_byte(&self, byte: u8) -> Option<usize> {
+        search::rfind_byte(self.as_slice(), byte)
+    }
+
+    fn find_char(&self, c: char) -> Option<usize> {
+        search::find_char(self.as_slice(), c)
+    }
+
+    fn contains_str(&self, needle: &[u8]) -> bool {
+        search::contains_str(self.as_slice(), needle)
+    }
+
+    fn starts_with_str(&self, prefix: &[u8]) -> bool {
+        search::starts_with_str(self.as_slice(), prefix)
+    }
+
+    fn ends_with_str(&self, suffix: &[u8]) -> bool {
+        search::ends_with_str(self.as_slice(), suffix)
+    }
+
+    fn find_iter(&self, needle: &[u8]) -> Vec<usize> {
+        search::find_iter(self.as_slice(), needle)
+    }
+
+    fn split_str(&self, sep: &[u8]) -> Vec<&[u8]> {
+        split::split_str(self.as_slice(), sep)
+    }
+
+    fn split_once_str(&self, sep: &[u8]) -> Option<(&[u8], &[u8])> {
+        split::split_once_str(self.as_slice(), sep)
+    }
+
+    fn rsplit_once_str(&self, sep: &[u8]) -> Option<(&[u8], &[u8])> {
+        split::rsplit_once_str(self.as_slice(), sep)
+    }
+
+    fn lines_with_terminator(&self) -> Vec<&[u8]> {
+        split::lines_with_terminator(self.as_slice())
+    }
+
+    fn lines(&self) -> Vec<&[u8]> {
+        split::lines(self.as_slice())
+    }
+
+    fn replacen(&self, needle: &[u8], by: &[u8], count: usize) -> Vec<u8> {
+        split::replacen(self.as_slice(), needle, by, count)
+    }
+
+    fn replace(&self, needle: &[u8], by: &[u8]) -> Vec<u8> {
+        split::replace(self.as_slice(), needle, by)
+    }
+
+    fn trim_start(&self) -> &[u8] {
+        trim::trim_start(self.as_slice())
+    }
+
+    fn trim_end(&self) -> &[u8] {
+        trim::trim_end(self.as_slice())
+    }
+
+    fn trim(&self) -> &[u8] {
+        trim::trim(self.as_slice())
+    }
+
+    fn is_utf8(&self) -> bool {
+        utf8::is_utf8(self.as_slice())
+    }
+
+    fn to_str(&self) -> Result<&str, Utf8Error> {
+        utf8::to_str(self.as_slice())
+    }
+
+    fn chars(&self) -> Vec<char> {
+        utf8::chars(self.as_slice())
+    }
+
+    fn to_str_lossy(&self) -> String {
+        utf8::to_str_lossy(self.as_slice())
+    }
+
+    fn to_ascii_lowercase(&self) -> Vec<u8> {
+        ascii::to_ascii_lowercase(self.as_slice())
+    }
+
+    fn to_ascii_uppercase(&self) -> Vec<u8> {
+        ascii::to_ascii_uppercase(self.as_slice())
+    }
+
+    fn is_ascii(&self) -> bool {
+        ascii::is_ascii(self.as_slice())
+    }
+}

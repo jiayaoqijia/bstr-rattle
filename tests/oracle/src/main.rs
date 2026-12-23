@@ -17,7 +17,7 @@
 //!
 //! Texts are written as `x` and hex.
 
-use bstr::ByteSlice;
+use bstr::{BStr, ByteSlice};
 
 struct Random {
     state: u64,
@@ -86,6 +86,8 @@ const PIECES: &[&[u8]] = &[
     "\u{a0}".as_bytes(), "\u{1680}".as_bytes(), "\u{2028}".as_bytes(), "\u{3000}".as_bytes(), "\u{200b}".as_bytes(),
     "\u{feff}".as_bytes(), b"\x80", b"\xbf", b"\xff", b"\xc3", b"\xe4\xb8", b"\xf0\x9f\x98", b"\xed\xa0\x80",
     b"\xc0\x80", b"\xf4\x90\x80\x80", b"\xe0\x80", b"\xf5", b"\xc2", b"\x00",
+    b"\"", b"\\", b"'", b"\x7f", b"\x1b", "\u{301}".as_bytes(), "\u{fffd}".as_bytes(), "\u{ad}".as_bytes(),
+    "\u{e000}".as_bytes(), "\u{10ffff}".as_bytes(),
 ];
 
 const NEEDLES: &[&[u8]] = &[b"a", b"b", b"ab", b"\n", b" ", "é".as_bytes(), b"\xc3", b"\x80", b"aa", b"\r\n"];
@@ -160,8 +162,13 @@ fn main() {
         hex(&mut line, &ByteSlice::to_ascii_lowercase(t));
         hex(&mut line, &ByteSlice::to_ascii_uppercase(t));
         number(&mut line, ByteSlice::is_ascii(t) as usize);
+        hex(&mut line, format!("{}", BStr::new(t)).as_bytes());
+        hex(&mut line, format!("{:?}", BStr::new(t)).as_bytes());
         out.push_str(&line[1..]);
         out.push('\n');
+    }
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(dir).expect("make the folder of the cases");
     }
     std::fs::write(&path, out).expect("write the cases");
 }
